@@ -10,6 +10,12 @@
 
 Do not create any instance, free or paid, or connect to, use or modify any `docodive-staging-restore*` instance. Do not access production, pause staging, overwrite data or run migrations. The prior restore and migration plans below remain for reference and are suspended under the current scope.
 
+## 6 December 2026 staging read-only recheck
+
+The owner reported a successful automatic backup displayed at `2026-12-05 18:01:00 UTC`, with listed expiry `2026-12-06 18:01:00 UTC`. The staging connection independently passed routing and verified TLS checks. At `2026-12-06 15:04:29 UTC`, the read-only historical anchor rejected that exact timestamp with TiDB error `9006`, before the listed backup expiry. The provider's displayed time could not be verified as the logical recovery point. **UNVERIFIED, zero of 40 tables scanned.** The backup listing lifetime and historical SQL readability are separate. The full restore gate remains open. [TiDB historical reads](https://docs.pingcap.com/tidbcloud/read-historical-data/)
+
+Fresh metadata on the same staging target showed CHECK enforcement off and `review_likes`, `assessment_attempts` and `verified_activity` absent. Schema-dependent workflows must block publication. The previous reader and staff work, all gated defaults and the scoped read-only procedure above remain in force.
+
 ## Recovery-point follow-up on 5 December 2026 PKT
 
 The signed-in TiDB Cloud console showed one successful snapshot for `docodive-staging` at **2026-12-04 18:00:14 UTC**, expiring **2026-12-05 18:00:14 UTC**. The first authenticated source probe was pinned to that displayed UTC time and returned 38 daily activity rows, including the recorded 3 December staging activity. The corresponding probe for the 2 December recovery point returned 36 daily activity rows and matched the old restore's latest activity. This verifies the narrow activity evidence only. PingCAP documents default managed backup encryption at rest. The console did not show a per-snapshot key or a finer-grained recovery identifier. [Managed backup encryption](https://docs.pingcap.com/tidbcloud/tidb-cloud-faq/?plan=essential)
