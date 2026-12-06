@@ -11,6 +11,10 @@ instance/
 .env.*
 !.env.example
 
+# Local Codex session data and pasted attachments
+.codex/
+.codex-attachments/
+
 # Local backups / exports
 *.backup
 *.bak.*
