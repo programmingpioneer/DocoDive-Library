@@ -1,6 +1,63 @@
 # DocoDive SEO guide — Roman Urdu
 
-Tareekh: 7 November 2026. Yeh guide current local source aur Google ki official documentation par mabni hai. Is pass mein Search Console, analytics account, live pages, database ya staging inspect nahi kiye gaye. Is liye neeche code mein mojood cheez, source se milne wali kami, aur owner ko karna wala kaam alag bataya gaya hai. Ranking ya indexing ki guarantee nahi hoti. [Google Search Essentials](https://developers.google.com/search/docs/essentials)
+Updated: 12 November 2026. Yeh guide current local source aur Google ki official documentation par mabni hai. Is pass mein Search Console, analytics account, live pages, database ya staging inspect nahi kiye gaye. Is liye neeche code mein mojood cheez, source se milne wali kami, aur owner ko karna wala kaam alag bataya gaya hai. Ranking ya indexing ki guarantee nahi hoti. [Google Search Essentials](https://developers.google.com/search/docs/essentials)
+
+## 0. Aapki already-submitted website ko dobara kaise submit karein
+
+Aapka production address `https://docodive.programmingpioneer.com` hai. Yeh instructions owner ke liye hain; is kaam mein Search Console, Bing, live deployment ya analytics account par login/submission nahi ki gayi. Local changes pehle test aur deploy hon, phir production URLs inspect karein.
+
+### A. Pehle production ki teen public files khol kar dekhein
+
+- [Homepage](https://docodive.programmingpioneer.com/): login ke baghair useful content aaye.
+- [robots.txt](https://docodive.programmingpioneer.com/robots.txt): public book aur lesson paths ke liye accidental `Disallow: /` na ho. Local source `/api/` aur `/internal/` disallow karta hai; live response aur proxy rules owner check kare.
+- [Sitemap index](https://docodive.programmingpioneer.com/sitemap.xml): XML index aaye, login form ya error page nahi. Iske child sitemaps [pages.xml](https://docodive.programmingpioneer.com/sitemaps/pages.xml) aur `/sitemaps/books-1.xml` hain; book batches approved records se bante hain. Har submitted URL preferred HTTPS domain ka ho.
+
+`robots.txt` crawl rules aur `noindex` indexing rules alag hain. Public page ko index karwana ho to crawler us tak pohanch sake aur page par accidental noindex na ho. Private pages ki protection authentication se hoti hai. [Google robots guidance](https://developers.google.com/search/docs/crawling-indexing/robots/intro), [noindex guidance](https://developers.google.com/search/docs/crawling-indexing/block-indexing).
+
+### B. Search Console mein wahi verified property use karein
+
+1. [Google Search Console](https://search.google.com/search-console) khol kar apni existing property select karein.
+2. URL-prefix property ho to `https://docodive.programmingpioneer.com/` match kare. Parent-domain property `programmingpioneer.com` subdomains cover kar sakti hai; nayi property banana ya verification mitana zaroori nahi.
+3. Left menu mein **Sitemaps** kholein. Submitted list mein apna `sitemap.xml` dekhein.
+4. Agar status successful aur URL sahi hai to usay delete karke roz submit na karein. Google known sitemap ko dobara read kar sakta hai. Naya content isi sitemap ke updated output se discover ho sakta hai.
+5. Agar sitemap missing ho, Add a new sitemap mein `sitemap.xml` ya poora `https://docodive.programmingpioneer.com/sitemap.xml` address interface ke mutabiq enter karke Submit karein. Fetch error ho to pehle actual XML response/error fix karein, phir report ka result check karein.
+6. Last read, status aur child sitemap errors record karein. Sitemap report ki discovered count ko indexed-pages count na samjhein.
+
+Sitemap ka URL bataya jata hai; Google par XML file upload nahi hoti. Submission indexing ki guarantee nahi. [Google Sitemaps report](https://support.google.com/webmasters/answer/7451001).
+
+### C. Important updated pages ke liye URL Inspection
+
+1. Deploy ke baad top inspection bar mein ek **poora production page URL** paste karein, misal `/learn/devops/beginner` ka HTTPS address.
+2. Indexed report aur live test alag cheezein hain. **Test live URL** se current fetch/indexability dekhein; purana indexed report abhi purani crawl information dikha sakta hai.
+3. Check karein: successful fetch, crawl allowed, indexing allowed aur expected canonical. Rendered page mein main content aur links bhi dekhein.
+4. Live page theek ho to **Request indexing** use karein. Homepage, `/learn`, do updated subject guides aur ek approved book-detail page ka representative sample kaafi useful hai.
+5. Ek URL ko baar baar request karne se crawling tez hone ka waada nahi. Requests ki quota hoti hai. Bohat se changed URLs ke liye sitemap aur internal links use karein.
+
+Re-crawl mein waqt lag sakta hai; request acceptance index ya ranking ka result nahi. [URL Inspection documentation](https://support.google.com/webmasters/answer/9012289), [Google re-crawl guidance](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl).
+
+### D. Report mein error aaye to sahi correction chunain
+
+| Search Console status | DocoDive par kya check karein |
+|---|---|
+| Blocked by robots.txt | Exact inspected URL ka robots rule, production proxy/CDN rule aur domain dekhein. Public book-detail/lesson ka accidental block fix karein. `/user/upload`, settings aur Studio ko search landing pages banane ke liye unblock/index karna zaroori nahi. |
+| Excluded by noindex | Public useful page par accidental meta/header noindex ho to code/config correct karein. Login, admin, private settings aur delivery endpoints ki deliberate noindex policy barkarar rakhein. |
+| Discovered, currently not indexed | Public internal links, substantial content, sitemap correctness aur crawl access review karein; repeatedly submission ko solution na samjhein. |
+| Crawled, currently not indexed | Duplicate/thin content, canonical mismatch aur page purpose review karein. Indexing demand ya guarantee nahi. |
+| Alternate page with proper canonical | Pehle dekhein Google ne sahi preferred page choose kiya hai ya nahi; har alternate ka separate index hona required nahi. |
+| Server error / soft404 | Status aur response body correct karein; missing PDF ke iframe mein homepage serve na ho. |
+
+Google ka live test pass hona page ka index mein hona establish nahi karta. [URL Inspection limits and reports](https://support.google.com/webmasters/answer/9012289).
+
+### E. Bing aur optional discovery
+
+[Bing Webmaster Tools](https://www.bing.com/webmasters/) mein apni verified site select karke sitemap submit/update karein. Account access owner khud kare. [IndexNow](https://www.indexnow.org/documentation) participating engines ko changed URLs notify karne ka optional protocol hai; current project mein integration assume nahi ki gayi. Iske liye ownership-verification setup alag hota hai. Keys chat mein share na karein aur isay guaranteed Google indexing na samjhein.
+
+### F. Har meaningful update ke baad yeh routine rakhein
+
+- Local tests -> apna staging check -> production deployment -> public page/robots/sitemap verification.
+- Sitemap successful ho to preserve karein; selected important changed URLs inspect/request karein.
+- Search Console Pages report mein errors, aur Performance report mein impressions/clicks/queries compare karein. Deployment aur request dates note karein; ek din ki movement ko redesign ka proven ranking effect na kahain.
+- Pehle inaccurate ya incomplete content correct karein. Titles aur descriptions page-specific hon; fake reviews, inflated counts, keyword stuffing aur paid indexing promises use na karein.
 
 ## 1. Aapke project mein abhi kya mojood hai
 
@@ -18,18 +75,18 @@ Source: [seo.py](../seo.py), [public base template](../templates/user/base.html)
 
 ## 2. Sab se pehle yeh source issues address karein
 
-Yeh recommendations hain; is guide ke saath SEO behavior change nahi kiya gaya.
+Neeche local implementation status aur baqi recommendations alag likhi hain. Local source change ko deployed correction na samjhein.
 
 | Tarjeeh | Masla | Zaroori correction aur verification |
 |---|---|---|
-| P1 | Learning Hub template `request.base_url` use karta hai, jis se `?page=2` hat jata hai aur preferred origin bhi bypass hota hai | Shared canonical helper use karein; real hub template ko page 1, page 2 aur alternate request host ke saath render karke check karein |
+| Local update | Learning Hub canonical shared helper par badla gaya hai | Deploy ke baad page 1/page 2 aur preferred production origin inspect karein; live status abhi verify nahi |
 | P1 | Out-of-range catalogue/home page numbers last page ka content dikha sakte hain, jabke canonical requested number rakhta hai | Invalid inputs par proper redirect ya error policy banayein; ek hi last page ke be-shumar self-canonical duplicates na banne dein |
 | P1 | Invalid category se all-books content aa sakta hai, jabke raw category canonical mein rehti hai | Category normalize/validate karein aur valid destination ya clear error dein |
-| P1 | Generic fallback lessons “Coming Soon” ke bawajood indexable allowlist aur sitemap generation mein aa sakte hain | Har available module ki content readiness check karein; unfinished modules ko sitemap se exclude aur public placeholder ko `noindex` karein |
+| Local update | DevOps, Others aur six additional subjects ke fallback guides ab worked examples/exercises se bhare gaye hain; `/learn` directory aur subject links add hue | Deploy se pehle content/links review karein, phir sample published guide inspect karein; kisi future unfinished page ko sitemap/index mein na bhejein |
 | P2 | Kuch ItemList/breadcrumb addresses request host se bante hain | Metadata, schema, sitemap aur internal links mein preferred origin consistent karein |
 | P2 | Category-based generated descriptions har book ki asal coverage se match karna zaroori nahi | Actual books check karke accurate summaries likhein; local inspection se affected live record count maloom nahi |
 
-Relevant source: [learning_hub.html](../templates/user/learning_hub.html), [app.py](../app.py), [seo.py](../seo.py), [generic beginner](../templates/user/learn_universal/beginner.html), [generic intermediate](../templates/user/learn_universal/intermediate.html). Existing small SEO test fixture real hub canonical override ko cover nahi karta; template-level regression coverage bhi chahiye.
+Relevant source: [learning_hub.html](../templates/user/learning_hub.html), [app.py](../app.py), [seo.py](../seo.py), [generic beginner](../templates/user/learn_universal/beginner.html), [generic intermediate](../templates/user/learn_universal/intermediate.html). Canonical ko real hub template ke saath regression check karna bhi zaroori hai.
 
 Paginated page 2 ko page 1 ki canonical dena sahi policy nahi. Har real page ka apna URL/canonical ho aur next/previous links real `<a href>` hon. [Google pagination guidance](https://developers.google.com/search/docs/specialty/ecommerce/pagination-and-incremental-page-loading)
 
