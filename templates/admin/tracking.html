@@ -1,5 +1,97 @@
-{% extends 'admin/admin_base.html' %}{% block content %}
-<div class="studio-section-heading"><div><span class="studio-eyebrow">COMMUNITY ACTIVITY</span><h1>User tracking</h1><p class="text-muted">Follow activity over time, then explore the people behind it.</p></div><a class="btn btn-outline-secondary" href="{{ filter_url(export='csv') }}"><i class="bi bi-download" aria-hidden="true"></i>Export activity</a></div>
-<div class="studio-inline-note"><i class="bi bi-info-circle" aria-hidden="true"></i>Tracking begins when installed. Counts show page responses, reading opens and download links; they do not prove time spent reading.</div>
-{% set insights_kind='users' %}{% include 'admin/_insights.html' %}
-<section class="studio-panel p-0"><div class="studio-panel-heading"><div><h2>{{ 'Activity on ' ~ day if day else 'Recently active members' }}</h2><span class="studio-count-badge">{{ total }} matching</span></div></div><form method="get" class="studio-tracking-filter"><label class="visually-hidden" for="tracking-search">Find a member</label><input class="form-control" type="search" name="q" id="tracking-search" value="{{ q }}" placeholder="Search member or email" maxlength="100"><label for="tracking-day">Day (UTC)</label><input class="form-control" type="date" name="day" id="tracking-day" value="{{ day }}"><button class="btn btn-primary">Apply</button>{% if q or day %}<a class="btn btn-outline-secondary" href="{{ url_for('admin.tracking') }}">Clear</a>{% endif %}</form><div class="table-responsive"><table class="table studio-table"><thead><tr><th>Member</th><th>Page responses</th><th>Reading opens</th><th>Download links</th><th>Last seen (UTC)</th></tr></thead><tbody>{% for row in rows %}<tr><td><a href="{{ url_for('admin.user_activity',user_id=row[0]) }}"><span class="studio-member-identity"><span class="studio-member-avatar">{{ row[1][:1]|upper }}</span><span><strong>{{ row[1] }}</strong><small>{{ row[2] }}</small></span></span></a></td><td><span class="studio-number-chip">{{ row[3] }}</span></td><td>{{ row[4] }}</td><td>{{ row[6] }}</td><td><time>{{ row[5] }}</time></td></tr>{% else %}<tr><td colspan="5"><div class="studio-empty border-0"><i class="bi bi-activity" aria-hidden="true"></i><h2>No matching member activity</h2><p>Try another day or clear your search.</p></div></td></tr>{% endfor %}</tbody></table></div><div class="studio-panel-pagination">{% include 'admin/_pagination.html' %}</div></section><p class="studio-data-note">The table includes signed-in members only. Guest page responses remain in the aggregate charts. CSV exports include up to 5,000 matching members.</p>{% endblock %}
+{% extends 'admin/admin_base.html' %}
+{% block title %}User tracking · DocoDive Studio{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/studio-tracking.css',v='20261126-a15') }}">{% endblock %}
+{% block content %}
+{% macro member(row) -%}
+  <span class="studio-member-identity">
+    <span class="studio-member-avatar" aria-hidden="true">{{ row[1][:1]|upper }}</span>
+    <strong>{{ row[1] }}</strong>
+  </span>
+{%- endmacro %}
+<div class="studio-tracking">
+  <header class="studio-section-heading">
+    <div><span class="studio-eyebrow">USER ANALYTICS</span><h1>{{ icon('activity') }} User tracking</h1><p>Recorded activity in the last {{ days }} UTC days.</p></div>
+    <div class="studio-actions">
+      <a class="btn btn-secondary" href="#tracking-records-heading">{{ icon('inbox') }} Recent activity</a>
+      <a class="btn btn-secondary" href="{{ filter_url(export='csv') }}">{{ icon('download') }} Export activity</a>
+    </div>
+  </header>
+
+  {% set workspace_metrics=[('Page responses',kpis[0],'eye','purple'),('Reading opens',kpis[1],'book','blue'),('Download links',kpis[2],'download','gold'),('Active members',kpis[3],'users','teal')] %}
+  {% include 'admin/_metric_strip.html' %}
+
+  <div class="studio-tracking-charts">
+    {% set studio_chart_scope='tracking' %}
+    {% include 'admin/_page_chart.html' %}
+    <section class="studio-panel studio-tracking-breakdown" aria-labelledby="tracking-breakdown-title">
+      <div class="studio-panel-heading"><div><h2 id="tracking-breakdown-title">{{ icon('grid') }} Activity breakdown</h2><p>Active members in the last {{ days }} UTC days</p></div></div>
+      {% if breakdown %}
+      <div class="studio-tracking-split">
+        <div class="studio-tracking-ring" style="--reading-share: {{ breakdown[2]|round(2) }}%" aria-hidden="true"><span><strong>{{ '{:,}'.format(kpis[3]|int) }}</strong><small>Active members</small></span></div>
+        <dl class="studio-tracking-legend">
+          <div><dt>With reading opens</dt><dd>{{ '{:,}'.format(breakdown[0]|int) }}</dd></div>
+          <div><dt>Other active members</dt><dd>{{ '{:,}'.format(breakdown[1]|int) }}</dd></div>
+        </dl>
+      </div>
+      {% else %}<p class="studio-data-note">{{ 'Member counts are temporarily unavailable.' if kpis[3] is none else 'No active members were recorded in this period.' }}</p>{% endif %}
+      <p class="studio-data-note">Each signed-in member with recorded activity appears in one group.</p>
+    </section>
+  </div>
+
+  <section class="studio-panel studio-tracking-records" aria-labelledby="tracking-records-heading">
+    <div class="studio-panel-heading">
+      <div><h2 id="tracking-records-heading" tabindex="-1">{{ icon('users') }} Recent user activity</h2><p>{{ total }} matching {{ 'member' if total==1 else 'members' }} · {{ day or ('Last ' ~ days ~ ' UTC days') }}</p></div>
+      <a class="btn btn-secondary studio-tracking-table-export" href="{{ filter_url(export='csv') }}">{{ icon('download') }} Export CSV</a>
+    </div>
+    <nav class="studio-filter-tabs studio-tracking-tabs" aria-label="Activity categories">
+      {% for key,(label,column,glyph) in activity_types.items() %}
+      <a href="{{ filter_url(kind=key) }}#tracking-records-heading"{% if key==kind %} aria-current="page"{% endif %}>{{ icon(glyph) }} {{ label }}</a>
+      {% endfor %}
+    </nav>
+    <form method="get" action="{{ url_for('admin.tracking') }}#tracking-records-heading" class="studio-tracking-filters" aria-label="Filter member activity">
+      <div class="studio-field studio-tracking-search"><label for="tracking-search">Find a member</label><input class="form-control" type="search" name="q" id="tracking-search" value="{{ q }}" placeholder="Username or email" maxlength="100"></div>
+      <div class="studio-field"><label for="tracking-day">Specific UTC day</label><input class="form-control" type="date" name="day" id="tracking-day" value="{{ day }}" min="1000-01-01" max="{{ today }}"></div>
+      <div class="studio-field"><label for="tracking-size">Rows per page</label><select class="form-select" name="size" id="tracking-size">{% for value in ['10','30','50'] %}<option value="{{ value }}"{% if value==size %} selected{% endif %}>{{ value }}</option>{% endfor %}</select></div>
+      <input type="hidden" name="days" value="{{ days }}"><input type="hidden" name="kind" value="{{ kind }}">
+      <button type="submit" class="btn btn-primary">{{ icon('filter') }} Apply filters</button>
+      {% if q or day or kind %}<a class="studio-tracking-clear" href="{{ url_for('admin.tracking',days=days,size=size) }}#tracking-records-heading">Clear filters</a>{% endif %}
+    </form>
+    {% if rows %}
+    <div class="studio-tracking-table">
+      <table class="studio-table">
+        <thead><tr><th scope="col">Member</th><th scope="col">Page responses</th><th scope="col">Reading opens</th><th scope="col">Download links</th><th scope="col">Last seen (UTC)</th><th scope="col">Activity trend</th><th scope="col">Actions</th></tr></thead>
+        <tbody>
+        {% for row in rows %}
+        <tr>
+          <td><a class="studio-tracking-member" href="{{ url_for('admin.user_activity',user_id=row[0]) }}">{{ member(row) }}</a></td>
+          <td>{{ row[2] }}</td><td>{{ row[3] }}</td><td>{{ row[4] }}</td><td><time>{{ (row[5]|string)[:19] }}</time></td>
+          <td>{% if row[0] in trends %}{% set trend=trends[row[0]] %}
+            <svg class="studio-tracking-sparkline" viewBox="0 0 92 29" role="img" aria-label="{{ activity_types[kind][0] if kind else 'Page responses' }} · {{ trend[1] }}"><polyline points="{{ trend[0] }}"></polyline></svg>
+          {% else %}<span class="studio-data-note" aria-label="Fewer than two recorded days">—</span>{% endif %}</td>
+          <td><a class="btn btn-ghost" href="{{ url_for('admin.user_activity',user_id=row[0]) }}" aria-label="Activity for {{ row[1] }}">View {{ icon('chevron-right') }}</a></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <ul class="studio-tracking-cards" aria-label="Member activity">
+      {% for row in rows %}
+      <li><a href="{{ url_for('admin.user_activity',user_id=row[0]) }}">
+        {{ member(row) }}{{ icon('chevron-right') }}
+        <span class="studio-tracking-card-counts">{{ row[2] }} responses · {{ row[3] }} opens · {{ row[4] }} download links</span>
+        <small>Last seen <time>{{ (row[5]|string)[:19] }}</time> UTC</small>
+      </a></li>
+      {% endfor %}
+    </ul>
+    {% include 'admin/_pagination.html' %}
+    {% else %}
+    <div class="studio-empty">{{ icon('activity') }}
+      {% if q or day or kind %}<h3>No matching member activity</h3><p>Try a different member, date, or activity type.</p>
+      <a class="btn btn-secondary" href="{{ url_for('admin.tracking',days=days) }}#tracking-records-heading">Clear filters</a>
+      {% else %}<h3>No member activity recorded</h3><p>Choose a longer period to check earlier activity.</p>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+  <p class="studio-data-note">The table and CSV include signed-in members with retained activity. The overview also includes aggregate guest counters. Reading opens also count as page responses. Download links count initiations. CSV includes up to 5,000 matching members.</p>
+</div>
+{% endblock %}

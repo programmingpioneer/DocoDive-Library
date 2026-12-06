@@ -1,0 +1,163 @@
+/* DocoDive reader design system. Load after page CSS. Studio keeps its own system. */
+.reader-official-reply {
+  margin-block: var(--spacing-200);
+  padding: var(--spacing-200);
+  border: 1px solid var(--ui-line);
+  border-inline-start: 3px solid var(--ui-accent);
+  border-radius: var(--radius-xl);
+  background: var(--ui-surface-alt);
+}
+.official-review-identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-50) var(--spacing-75);
+  color: var(--ui-accent);
+  font: var(--body-4);
+}
+.official-review-identity small { color: var(--ui-muted); font: var(--caption-5); }
+.official-review-identity a { color: inherit; text-decoration: none; }
+.official-review-identity a:hover { text-decoration: underline; }
+.reader-official-reply p {
+  margin: var(--spacing-75) 0 0;
+  color: var(--ui-text);
+  font: var(--body-6);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@font-face{font-family:Poppins;src:url('../fonts/poppins/Poppins-Regular.woff2') format('woff2');font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:Poppins;src:url('../fonts/poppins/Poppins-Medium.woff2') format('woff2');font-style:normal;font-weight:500;font-display:swap}
+@font-face{font-family:Poppins;src:url('../fonts/poppins/Poppins-SemiBold.woff2') format('woff2');font-style:normal;font-weight:600;font-display:swap}
+@font-face{font-family:Poppins;src:url('../fonts/poppins/Poppins-Bold.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap}
+:root{
+  --font-ui:Poppins,sans-serif;
+  --text-xs:.75rem;--line-xs:1rem;--text-sm:.875rem;--line-sm:1.25rem;
+  --text-base:1rem;--line-base:1.5rem;--text-lg:1.125rem;--line-lg:1.75rem;
+  --text-xl:1.25rem;--line-xl:1.75rem;--text-2xl:1.5rem;--line-2xl:2rem;
+  --text-3xl:1.875rem;--line-3xl:2.25rem;--text-4xl:2.25rem;--line-4xl:2.5rem;
+  --text-5xl:3rem;--line-5xl:3rem;--text-6xl:3.75rem;--line-6xl:3.75rem;
+  --spacing-0:0;--spacing-25:2px;--spacing-50:4px;--spacing-75:8px;
+  --spacing-100:12px;--spacing-200:16px;--spacing-300:24px;--spacing-400:32px;
+  --spacing-500:40px;--spacing-600:48px;--spacing-700:64px;--spacing-800:80px;--spacing-900:96px;
+  --radius-sm:2px;--radius:4px;--radius-md:6px;--radius-lg:8px;
+  --radius-xl:12px;--radius-2xl:16px;--radius-3xl:24px;--radius-full:9999px;
+  --motion-curve:cubic-bezier(.22,1,.36,1);--motion-layout:500ms;--motion-color:300ms;
+  --heading-1:600 var(--text-6xl)/var(--line-6xl) var(--font-ui);
+  --heading-2:600 var(--text-5xl)/var(--line-5xl) var(--font-ui);
+  --heading-3:600 var(--text-4xl)/var(--line-4xl) var(--font-ui);
+  --heading-4:600 var(--text-3xl)/var(--line-3xl) var(--font-ui);
+  --heading-5:600 var(--text-2xl)/var(--line-2xl) var(--font-ui);
+  --heading-6:600 var(--text-xl)/var(--line-xl) var(--font-ui);
+  --title-1:500 var(--text-xl)/var(--line-xl) var(--font-ui);
+  --title-2:500 var(--text-lg)/var(--line-lg) var(--font-ui);
+  --title-3:500 var(--text-base)/var(--line-base) var(--font-ui);
+  --title-4:500 var(--text-sm)/var(--line-sm) var(--font-ui);
+  --title-5:500 var(--text-xs)/var(--line-xs) var(--font-ui);
+  --body-1:600 var(--text-base)/var(--line-base) var(--font-ui);
+  --body-2:500 var(--text-base)/var(--line-base) var(--font-ui);
+  --body-3:400 var(--text-base)/var(--line-base) var(--font-ui);
+  --body-4:600 var(--text-sm)/var(--line-sm) var(--font-ui);
+  --body-5:500 var(--text-sm)/var(--line-sm) var(--font-ui);
+  --body-6:400 var(--text-sm)/var(--line-sm) var(--font-ui);
+  --button-lg:600 var(--text-lg)/var(--line-lg) var(--font-ui);
+  --button-md:600 var(--text-base)/var(--line-base) var(--font-ui);
+  --button-sm:600 var(--text-sm)/var(--line-sm) var(--font-ui);
+  --button-xsm:600 var(--text-xs)/var(--line-xs) var(--font-ui);
+  --caption-1:500 var(--text-sm)/var(--line-sm) var(--font-ui);
+  --caption-2:400 var(--text-sm)/var(--line-sm) var(--font-ui);
+  --caption-3:600 var(--text-xs)/var(--line-xs) var(--font-ui);
+  --caption-4:500 var(--text-xs)/var(--line-xs) var(--font-ui);
+  --caption-5:400 var(--text-xs)/var(--line-xs) var(--font-ui);
+}
+/* Brand colour roles come from tokens.css; do not replace them with monochrome. */
+html:has(body[data-public-site]){font-size:16px;--ui-overlay:var(--ui-backdrop);--ui-hero-gradient:var(--ui-surface-soft)}
+html[data-bs-theme=dark]:has(body[data-public-site]){color-scheme:dark}
+.heading-1{font:var(--heading-1)}.heading-2{font:var(--heading-2)}.heading-3{font:var(--heading-3)}.heading-4{font:var(--heading-4)}.heading-5{font:var(--heading-5)}.heading-6{font:var(--heading-6)}
+.title-1{font:var(--title-1)}.title-2{font:var(--title-2)}.title-3{font:var(--title-3)}.title-4{font:var(--title-4)}.title-5{font:var(--title-5)}
+.body-1{font:var(--body-1)}.body-2{font:var(--body-2)}.body-3{font:var(--body-3)}.body-4{font:var(--body-4)}.body-5{font:var(--body-5)}.body-6{font:var(--body-6)}
+.button-lg{font:var(--button-lg)}.button-md{font:var(--button-md)}.button-sm{font:var(--button-sm)}.button-xsm{font:var(--button-xsm)}
+.caption-1{font:var(--caption-1)}.caption-2{font:var(--caption-2)}.caption-3{font:var(--caption-3)}.caption-4{font:var(--caption-4)}.caption-5{font:var(--caption-5)}
+body[data-public-site]{font:var(--body-3);color:var(--ui-text);background:var(--ui-bg)}
+body[data-public-site] :is(input,select,textarea,button){font-family:var(--font-ui)}
+body[data-public-site] :is(em,i):not(.bi){font-style:normal}
+body[data-public-site] :is(h1,h2,h3,h4,h5,h6){text-wrap:balance;letter-spacing:normal!important;font-style:normal;color:var(--ui-text)}
+body[data-public-site] :is(p,li){text-wrap:pretty}
+body[data-public-site] main h1{font:var(--heading-3)!important}
+body[data-public-site] main h2{font:var(--heading-4)!important}
+body[data-public-site] main h3{font:var(--heading-5)!important}
+body[data-public-site] main :is(h4,h5,h6){font:var(--heading-6)!important}
+body[data-public-site] .learning-page :is(.lesson-card,.ma-card,.track-prerequisites,.setup-box,.challenge-card) h2{font:var(--heading-5)!important}
+body[data-public-site] .learning-page :is(.lesson-card,.ma-card,.setup-box,.challenge-card) h3{font:var(--heading-6)!important}
+body[data-public-site] .learning-page :is(.course-nav,.ma-nav,.lesson-nav) :is(h2,h3){font:var(--title-2)!important}
+body[data-public-site] main :is(p,li,td,th,dd,dt):not(:where(.library-home *)){font-size:var(--text-base);line-height:var(--line-base)}
+body[data-public-site] main :is(.small,small,.form-text){font:var(--caption-2)!important}
+body[data-public-site] :is(.badge,.learning-eyebrow,.community-kicker){font:var(--caption-3)!important;letter-spacing:normal}
+body[data-public-site] :is(.btn,.community-button){font:var(--button-md);padding:var(--spacing-75) var(--spacing-100);border-radius:var(--radius-lg);min-height:48px;box-shadow:none;white-space:normal}
+body[data-public-site] :is(.btn-sm,.book-action){font:var(--button-sm)!important}
+body[data-public-site] :is(a,button,input,textarea,select,summary,[tabindex]):focus-visible{outline:3px solid var(--ui-focus)!important;outline-offset:4px!important;box-shadow:none!important}
+body[data-public-site] :is(button:disabled,.btn.disabled,[aria-disabled=true]){opacity:.55;cursor:not-allowed;pointer-events:none}
+body[data-public-site] [aria-busy=true]{cursor:progress}
+body[data-public-site] input:invalid:not(:placeholder-shown){border-color:var(--ui-danger)}
+body[data-public-site] [hidden]{display:none!important}
+body[data-public-site] .site-icon{width:24px;height:24px;flex-shrink:0}
+body[data-public-site] .site-icon[viewBox="0 0 256 256"]{fill:currentColor;stroke:none}
+/* Remove legacy decorative backgrounds without flattening form/quiz state semantics. */
+body[data-public-site] :is(.hero-section,.lesson-hero,.practice-hero,.track-hero,.lh-hero,.reader-hero,.legal-header,.community-hero,.upload-hero){background:var(--ui-surface-alt)!important;box-shadow:none!important}
+body[data-public-site] :is(.card,.lesson-card,.ma-card,.feature-item,.mini-card,.stat-card,.testimonial-card,.learning-resource-card,.reader-panel,.community-panel){border-radius:var(--radius-2xl)!important;background:var(--ui-surface);border-color:var(--ui-line);box-shadow:none!important}
+body[data-public-site] :is(.hero-section,.track-hero,.lesson-hero,.practice-hero) :is(h1,.lead){max-width:680px}
+body[data-public-site][data-page-home=true] .hero-section h1{font:var(--heading-2)!important;color:var(--ui-text);overflow-wrap:anywhere}
+body[data-public-site][data-page-home=true] .hero-section .home-hero-highlight{color:var(--ui-warning)}
+@media(min-width:992px) and (max-width:1399.98px){body[data-public-site][data-page-home=true] .hero-section h1{font:var(--heading-3)!important}}
+body[data-public-site] :is(.bg-blob,.hero-section::before,.hero-section::after,.lh-hero::before,.lh-hero::after){display:none!important}
+/* Consistent book slots stay stable while images load or fail. */
+body[data-public-site] .book-card-inner{container-type:inline-size;--cover-height:auto;display:flex;flex-direction:column;border:1px solid var(--ui-line)!important;min-width:0;border-radius:var(--radius-2xl)!important;background:var(--ui-surface)!important;transition:transform var(--motion-layout) var(--motion-curve),opacity var(--motion-color) var(--motion-curve)}
+body[data-public-site] .book-card-inner:hover{transform:translateY(-2px);box-shadow:none!important;border-color:var(--ui-accent)!important}
+body[data-public-site] .book-card-inner>.book-cover-outer,
+body[data-public-site] :is(#recommendedCarousel,#newArrivalsCarousel) .book-card-inner>.book-cover-outer{aspect-ratio:4/3;flex:0 0 auto;height:auto!important;min-height:0!important;display:grid!important;place-items:center;padding:var(--spacing-100)!important;background:var(--ui-surface-alt)!important;border:0;overflow:hidden}
+body[data-public-site] .book-card-inner .flat-book-cover{width:100%!important;height:100%!important;aspect-ratio:4/3;object-fit:contain!important;border-radius:var(--radius-md);background:var(--ui-surface-alt)!important;box-shadow:none!important;transform:none!important}
+body[data-public-site] .shelf-cover-fallback{aspect-ratio:4/3;padding:var(--spacing-100);background:var(--ui-surface-alt)!important;color:var(--ui-muted)!important}
+body[data-public-site] .shelf-cover-fallback>span{background:var(--ui-surface)!important;color:var(--ui-accent)!important;border-color:var(--ui-line);border-radius:var(--radius-md)}
+body[data-public-site] .shelf-cover-fallback strong{font:var(--caption-4)}
+body[data-public-site] .book-card-inner>.card-body,
+body[data-public-site] :is(#recommendedCarousel,#newArrivalsCarousel) .book-card-inner>.card-body{grid-template-rows:24px 40px 20px 20px auto 24px;gap:var(--spacing-75);padding:var(--spacing-100)!important;flex:1 0 auto!important}
+body[data-public-site] .book-card-inner .book-title{font:var(--title-4)!important;min-height:40px;margin:0!important}
+body[data-public-site] .book-card-inner .book-title>a{color:var(--ui-text)}
+body[data-public-site] .book-card-inner :is(.book-author,.book-rating,.book-history-date){font:var(--caption-5)!important}
+body[data-public-site] .book-card-inner .book-meta .badge{font:var(--caption-4)!important}
+body[data-public-site] .book-card-inner .book-actions{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:var(--spacing-75)!important;align-items:stretch!important;align-self:end}
+body[data-public-site] .book-card-inner .book-actions .btn{display:flex!important;flex-direction:row!important;align-items:center;justify-content:center;gap:8px!important;width:100%!important;height:auto!important;min-width:0!important;min-height:44px!important;padding:8px!important;border:1px solid var(--ui-accent)!important;border-radius:var(--radius-lg)!important;background:var(--ui-surface)!important;color:var(--ui-accent)!important;font:var(--button-sm)!important;white-space:normal!important}
+body[data-public-site] .book-card-inner .book-actions .btn>span{display:inline!important;position:static;overflow:visible;max-width:none}
+body[data-public-site] .book-card-inner .book-actions .btn:last-child{background:var(--ui-primary)!important;border-color:var(--ui-primary)!important;color:var(--ui-on-primary)!important}
+body[data-public-site] .book-card-inner .book-actions .btn:last-child:hover{background:var(--ui-primary-hover)!important;border-color:var(--ui-primary-hover)!important;color:var(--ui-on-primary)!important}
+body[data-public-site] .book-card-inner .book-actions .btn .site-icon{width:18px!important;height:18px!important}
+@container(min-width:240px){body[data-public-site] .book-card-inner .book-actions{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+body[data-public-site] .book-card-inner .book-counts{gap:var(--spacing-75)!important}
+body[data-public-site] .book-card-inner .book-counts>span{font:var(--caption-5)!important;padding:var(--spacing-50)!important;gap:var(--spacing-50)!important;background:var(--ui-surface-alt)!important;color:var(--ui-muted)!important}
+body[data-public-site] :is(.book-counts,.book-rating,.book-history-date) .site-icon{width:16px!important;height:16px!important}
+body[data-public-site] :is(img[class*=avatar],img.avatar,img.testimonial-avatar,img[class*=profile-pic]){aspect-ratio:1;object-fit:cover;flex-shrink:0;background:var(--ui-surface-alt)}
+body[data-public-site] img[data-fallback-applied]{object-fit:contain!important;background:var(--ui-surface-alt)!important}
+/* Reader interactions share the same weighted movement and minimum color timing. */
+body[data-public-site] :is(.btn,.card,.feature-item,.learning-module-link,.hero-stat-link,.course-nav a,.level-tab,.topic-chip,.mcq-option,.book-action){transition-property:transform,opacity!important;transition-duration:var(--motion-layout)!important;transition-timing-function:var(--motion-curve)!important}
+body[data-public-site] [data-aos]{transition-timing-function:var(--motion-curve)!important}
+body[data-public-site] .learning-page :is(.course-nav,.ma-nav,.lesson-nav){scrollbar-width:thin;scrollbar-color:var(--ui-line) transparent;scrollbar-gutter:stable;overscroll-behavior:contain}
+body[data-public-site] .learning-page :is(.course-nav,.ma-nav,.lesson-nav)::-webkit-scrollbar{display:block;width:8px}
+body[data-public-site] .learning-page :is(.course-nav,.ma-nav,.lesson-nav)::-webkit-scrollbar-thumb{background:var(--ui-line);border-radius:var(--radius-full)}
+@media(min-width:992px){body[data-public-site] .learning-page :is(.course-nav,.ma-nav,.lesson-nav){position:sticky!important;top:96px!important;max-height:calc(100vh - 128px)!important;max-height:calc(100dvh - 128px)!important;overflow-y:auto!important}}
+@media(max-width:991.98px){body[data-public-site] .learning-page :is(.course-nav,.ma-nav,.lesson-nav){position:static!important;max-height:60vh!important;max-height:60dvh!important;overflow-y:auto!important}}
+@media(max-width:767.98px){body[data-public-site] main h1{font:var(--heading-4)!important}body[data-public-site][data-page-home=true] .hero-section h1{font:var(--heading-3)!important}}
+@media(max-width:575.98px){body[data-public-site] main h2{font:var(--heading-5)!important}body[data-public-site][data-page-home=true] .hero-section h1{font:var(--heading-4)!important}}
+@media(min-width:1920px){html:has(body[data-public-site]){font-size:16px!important}}
+@media(prefers-reduced-motion:reduce){html:has(body[data-public-site]){scroll-behavior:auto!important}body[data-public-site] *,body[data-public-site] *::before,body[data-public-site] *::after{animation:none!important;transition-property:opacity!important;transition-duration:200ms!important;transition-timing-function:var(--motion-curve)!important;scroll-behavior:auto!important}body[data-public-site] [data-aos]{opacity:1!important;transform:none!important}body[data-public-site] :is(.card,.feature-item,.book-card-inner,.learning-module-link):hover{transform:none!important}}
+
+.workspace-role{display:inline-flex;align-items:center;gap:8px;padding:4px 8px;border-radius:4px;font:var(--caption-3);border:1px solid currentColor}.workspace-role-admin{color:var(--ui-warning);background:var(--ui-warning-soft)}.workspace-role-support{color:var(--ui-focus);background:var(--ui-surface-alt)}
+
+body[data-public-site] .shared-preview-actions .btn{min-height:44px!important;font:var(--button-sm)!important;gap:8px;padding:8px 12px!important;white-space:normal}
+body[data-public-site] .shared-preview-actions .btn-primary{background:var(--ui-primary)!important;border-color:var(--ui-primary)!important;color:var(--ui-on-primary)!important}
+body[data-public-site] .shared-preview-cover{background:var(--ui-surface-alt);border:1px solid var(--ui-line);box-shadow:none}
+body[data-public-site] #readerUploadPage #coverPreview{overflow:hidden;align-items:start;grid-template-columns:88px minmax(0,1fr)}
+body[data-public-site] #readerUploadPage #coverPreview>div{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
+body[data-public-site] #readerUploadPage #coverName{max-width:100%;line-height:20px;word-break:normal;overflow-wrap:anywhere}
+@media(max-width:399px){body[data-public-site] #readerUploadPage #coverPreview{grid-template-columns:66px minmax(0,1fr)}}
+
+.featured-book-section{margin-block:24px}.featured-book{padding:24px;border:1px solid var(--ui-line);border-radius:16px;background:var(--ui-surface)}.featured-book-label{display:inline-flex;align-items:center;gap:8px;font:var(--caption-3);color:var(--ui-warning);background:var(--ui-warning-soft);border-radius:8px;padding:8px 12px;margin-bottom:16px}.featured-book-layout{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:center;gap:24px}.featured-book-art{display:grid;place-items:center;aspect-ratio:3/4;min-width:0;overflow:hidden;border-radius:8px;background:var(--ui-surface-alt);text-decoration:none}.featured-book .book-of-day-cover{width:100%!important;height:148px!important;max-height:148px!important;object-fit:contain!important;display:block;border-radius:8px}.featured-book-fallback{display:grid;place-items:center;width:100%;height:148px;color:var(--ui-accent);background:var(--ui-icon-soft)}.featured-book-fallback .site-icon{width:40px!important;height:40px!important}.featured-book-copy{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}.featured-book-copy h2{font:var(--heading-5)!important;margin:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.featured-book-copy p{font:var(--body-6);margin:0;color:var(--ui-muted);overflow-wrap:anywhere}.featured-book-category{font:var(--caption-2);color:var(--ui-accent)}.featured-book-copy .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;font:var(--button-sm);background:var(--ui-primary);border-color:var(--ui-primary);color:var(--ui-on-primary);margin-top:4px}
+@media(max-width:575px){.featured-book{padding:16px}.featured-book-layout{grid-template-columns:80px minmax(0,1fr);gap:16px}.featured-book .book-of-day-cover,.featured-book-fallback{height:108px!important;max-height:108px!important}.featured-book-copy h2{font:var(--title-3)!important}.featured-book-copy .btn{width:100%;padding:8px}}

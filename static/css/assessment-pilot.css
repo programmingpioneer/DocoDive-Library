@@ -1,0 +1,48 @@
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--ui-bg); color: var(--ui-text); font: 1rem/1.55 system-ui, sans-serif; }
+a { color: var(--ui-accent); text-underline-offset: .15em; }
+:focus-visible { outline: 3px solid var(--ui-focus); outline-offset: 3px; }
+.assessment-width { width: min(100% - 2rem, 62rem); margin-inline: auto; }
+.assessment-header { background: var(--ui-surface); border-bottom: 1px solid var(--ui-line); }
+.assessment-bar, .assessment-actions { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.assessment-bar { justify-content: space-between; min-height: 4rem; padding-block: .25rem; }
+.assessment-bar > * { display: inline-flex; align-items: center; gap: .4rem; }
+.assessment-bar a { min-height: 2.75rem; }
+.assessment-bar svg { width: 1.2rem; height: 1.2rem; }
+.assessment-skip { position: absolute; inset-inline-start: 1rem; top: .5rem; translate: 0 -200%; padding: .5rem; background: var(--ui-surface); }
+.assessment-skip:focus { translate: none; }
+#assessment-main { padding-block: 2rem 3rem; }
+.assessment-heading { margin-bottom: 1rem; }
+.assessment-heading p { margin: 0; color: var(--ui-muted); font-weight: 600; }
+.assessment-heading h1 { margin: .15rem 0; font-size: 2rem; line-height: 1.15; }
+.assessment-layout { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.assessment-card { min-width: 0; max-width: 44rem; padding: clamp(1rem, 3vw, 1.5rem); background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: .9rem; overflow-wrap: anywhere; }
+.assessment-card h2 { font-size: 1.3rem; margin: 0 0 .8rem; }
+.assessment-card p { max-width: 62ch; }
+.assessment-card fieldset { min-width: 0; border: 0; padding: 0; margin: 0 0 1rem; }
+.assessment-card legend { font-weight: 650; padding: 0; margin-bottom: .65rem; }
+.assessment-choice, .assessment-progress a { display: flex; min-height: 2.75rem; align-items: center; gap: .65rem; }
+.assessment-choice { margin-bottom: .5rem; padding: .5rem .75rem; border: 1px solid var(--ui-line); border-radius: .6rem; cursor: pointer; }
+.assessment-choice:has(input:checked) { border-color: var(--ui-accent); background: var(--ui-surface-alt); }
+.assessment-choice input { flex: 0 0 auto; inline-size: 1rem; block-size: 1rem; accent-color: var(--ui-primary); }
+.assessment-button { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; border: 1px solid var(--ui-line); border-radius: .55rem; padding: .45rem .85rem; color: var(--ui-text); background: var(--ui-surface-alt); font: inherit; font-weight: 650; cursor: pointer; text-decoration: none; }
+.assessment-button.primary { background: var(--ui-primary); color: var(--ui-on-primary); border-color: transparent; }
+.assessment-button:hover { text-decoration: underline; }
+.assessment-progress ol { list-style: none; margin: 0 0 .75rem; padding: 0; }
+.assessment-progress ol a { justify-content: space-between; padding: .25rem .35rem; border-bottom: 1px solid var(--ui-line); }
+.assessment-progress a[aria-current="step"] { font-weight: 700; }
+.assessment-progress a span { font-size: .85rem; color: var(--ui-muted); }
+.assessment-score { font-size: 2rem; font-weight: 700; margin: 0; }
+.assessment-score span { font-size: 1rem; font-weight: 500; }
+.assessment-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.assessment-metrics > div { border-radius: .55rem; padding: .55rem; background: var(--ui-surface-alt); }
+.assessment-metrics dd { margin: .1rem 0 0; font-weight: 700; }
+.assessment-result details { margin-bottom: 1rem; border-block: 1px solid var(--ui-line); }
+.assessment-result summary { min-height: 2.75rem; padding-block: .55rem; cursor: pointer; }
+.assessment-explanations h3 { font-size: 1rem; margin-bottom: 0; }
+.assessment-explanations p { margin-top: .25rem; }
+@media (max-width: 42rem) {
+  #assessment-main { padding-top: 1.35rem; }
+  .assessment-heading h1 { font-size: 1.7rem; }
+  .assessment-layout { grid-template-columns: minmax(0, 1fr); }
+}

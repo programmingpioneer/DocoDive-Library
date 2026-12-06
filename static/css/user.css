@@ -6,33 +6,6 @@ body[data-public-site] :is(.btn,button,.nav-link,.dropdown-item){min-height:44px
 @media(min-width:2560px){body[data-public-site] .container{max-width:1840px}body[data-public-site] main{font-size:1.08rem}body[data-public-site] .lb-page{max-width:1280px}body[data-public-site] .modal-dialog{max-width:1100px}}
 @media(max-width:575px){body[data-public-site] .auth-modal .modal-dialog{width:calc(100vw - 20px);margin:10px auto;min-height:calc(100dvh - 20px)}body[data-public-site] .auth-modal .modal-content{max-height:calc(100dvh - 20px)}body[data-public-site] .auth-modal .p-4,body[data-public-site] .auth-modal .p-5{padding:18px!important}body[data-public-site] .notif-dropdown{position:fixed!important;left:50%!important;right:auto!important;transform:translateX(-50%)!important;top:76px!important}body[data-public-site] .lb-podium{gap:7px}body[data-public-site] .lb-podium .lb-person{padding:12px 6px}body[data-public-site] .lb-person img{width:50px;height:50px}}
 
-/* Keep the original single-column auth card; use spacing, not a wider modal. */
-body[data-public-site] #authModal .modal-dialog { width: min(480px,calc(100vw - 24px)); max-width: 480px; margin: 12px auto; min-height: calc(100dvh - 24px); }
-body[data-public-site] #authModal .modal-content { max-height: calc(100dvh - 24px); border-radius: 24px !important; }
-body[data-public-site] #authModal .modal-body { padding: 24px 28px 20px !important; }
-body[data-public-site] #authModal .auth-welcome { margin-bottom: 14px !important; }
-body[data-public-site] #authModal .auth-welcome>div { width: 40px !important; height: 40px !important; margin-bottom: 10px !important; border-radius: 13px !important; font-size: 21px !important; }
-body[data-public-site] #authModal .auth-welcome h4 { font-size: 20px; }
-body[data-public-site] #authModal .auth-welcome p { font-size: 10px; }
-body[data-public-site] #authModal .auth-tabs { margin-bottom: 14px !important; }
-body[data-public-site] #authModal .auth-tab { font-size: 13px; min-height: 42px; padding: 7px 0; }
-body[data-public-site] #authModal .auth-form>.mb-3, body[data-public-site] #authModal .auth-form>.row { margin-bottom: 10px !important; }
-body[data-public-site] #authModal .form-label { margin-bottom: 5px; font-size: 11px; }
-body[data-public-site] #authModal .form-control { min-height: 42px; padding: 9px 12px; font-size: 13px; }
-body[data-public-site] #authModal .show-password-box { min-height: 30px; margin-bottom: 8px; font-size: 11px; }
-body[data-public-site] #authModal .show-password-box input { width: 16px; min-height: 16px; height: 16px; }
-body[data-public-site] #authModal .btn-primary-custom { min-height: 44px; padding: 11px 14px; font-size: 13px; }
-body[data-public-site] #authModal .auth-form>p { margin: 9px 0 0 !important; font-size: 10px; }
-body[data-public-site] #authModal .modal-bottom-links { gap: 9px; margin-top: 12px; }
-body[data-public-site] #authModal .forgot-link { font-size: 11px; }
-body[data-public-site] #authModal .social-divider { margin-bottom: 9px; font-size: 9px; }
-body[data-public-site] #authModal .social-buttons { flex-wrap: nowrap; gap: 7px; }
-body[data-public-site] #authModal .social-btn { flex: 1; min-width: 0; min-height: 40px; padding: 8px; font-size: 10px; gap: 5px; }
-body[data-public-site] #authModal .footer-links { gap: 15px; font-size: 10px; margin-top: 0; }
-body[data-public-site] #authModal .username-suggestions:empty, body[data-public-site] #authModal .feedback:empty { display: none !important; }
-body[data-public-site] #authModal .username-hint { font-size: 10px; padding: 7px 9px; }
-body[data-public-site] #authModal .auth-name-row { --bs-gutter-x: 12px; }
-body[data-public-site] #authModal .auth-name-row>div { width: 50%; margin-bottom: 0 !important; }
 /* No blue side rails or pointer focus outlines on the Learning Hub menu. */
 body[data-public-site] #learningDropdown { border: 0; box-shadow: none; }
 body[data-public-site] #learningDropdown:focus:not(:focus-visible), body[data-public-site] #learningDropdown:active { outline: none !important; box-shadow: none !important; }
@@ -45,7 +18,6 @@ body[data-public-site] .mega-menu .mega-item:focus-visible, body[data-public-sit
  body[data-public-site] #authModal .auth-welcome h4 { font-size: 18px; }
 }
 
-body[data-public-site] #authModal .modal-dialog { width: min(480px,calc(100vw - 24px)) !important; max-width: 480px !important; }
 body[data-public-site] #authModal .modal-body { padding-top: 20px !important; padding-bottom: 18px !important; }
 body[data-public-site] #authModal .auth-welcome { margin-bottom: 10px !important; }
 body[data-public-site] #authModal .auth-welcome>div { margin-bottom: 6px !important; }
@@ -87,18 +59,6 @@ body[data-public-site] .modal-backdrop.show { opacity: .28; }
 body[data-public-site].modal-open { padding-right: 0 !important; }
 body[data-public-site] .modal { padding-inline: 0 !important; }
 body[data-public-site] .modal-body { min-height: 0; overflow-wrap: anywhere; }
-body[data-public-site] #authModal .modal-body { padding-inline: 28px !important; }
-body[data-public-site] #authModal .auth-welcome p { font-size: 12px; }
-body[data-public-site] #authModal .form-label { font-size: 12px; }
-body[data-public-site] #authModal .show-password-box,
-body[data-public-site] #authModal .forgot-link { font-size: 12px; }
-body[data-public-site] #authModal .auth-form > p { font-size: 11px; }
-body[data-public-site] #authModal .social-btn { font-size: 11px; }
-body[data-public-site] #authModal .footer-links {
-  flex-wrap: wrap;
-  column-gap: 14px;
-  row-gap: 8px;
-}
 body[data-public-site] #bookDetailModal .modal-title { font-size: 1.05rem; }
 body[data-public-site] #modalBookContent h2 {
   font-size: clamp(1.25rem, 3vw, 1.8rem);
@@ -157,6 +117,15 @@ body[data-public-site] .book-card-inner .flat-book-cover {
   object-fit: contain !important;
   border-radius: 8px;
 }
+body[data-public-site] main .book-card-inner .book-cover-outer .book-fallback-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin: 0;
+  font: 600 .75rem/1.4 var(--font-ui) !important;
+}
+body[data-public-site] .book-card-inner .book-fallback-icon { flex-shrink: 0; }
 body[data-public-site] .book-card-inner > .card-body,
 body[data-public-site] :is(#recommendedCarousel, #newArrivalsCarousel) .book-card-inner > .card-body {
   display: grid !important;
@@ -258,6 +227,10 @@ body[data-public-site] :is(#recommendedCarousel, #newArrivalsCarousel) .carousel
   min-height: 0 !important;
   padding-block: 4px;
 }
+body[data-public-site] :is(#recommendedCarousel, #newArrivalsCarousel) .carousel-item > .row {
+  --bs-gutter-y: 0;
+  padding-block: 12px 16px;
+}
 @media (max-width: 575px) {
   body[data-public-site] #authModal .modal-body { padding-inline: 20px !important; }
   body[data-public-site] #authModal .social-btn {
@@ -273,7 +246,6 @@ body[data-public-site] :is(#recommendedCarousel, #newArrivalsCarousel) .carousel
     overscroll-behavior-x: contain;
     scrollbar-width: none;
     scroll-snap-type: x proximity;
-    padding-bottom: 4px;
   }
   body[data-public-site] :is(#recommendedCarousel, #newArrivalsCarousel) .carousel-item .row::-webkit-scrollbar { display: none; }
   body[data-public-site] :is(#recommendedCarousel, #newArrivalsCarousel) .carousel-item .col-4 {

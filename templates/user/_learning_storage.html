@@ -1,0 +1,4 @@
+{# This is a browser storage namespace. Server authorization is independent. #}
+{% macro learning_storage_key(key) -%}
+{{ key }}:{{ 'reader-' ~ session.get('user_id') if session is defined and session.get('user_id') else 'guest' }}
+{%- endmacro %}

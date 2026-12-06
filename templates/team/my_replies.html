@@ -1,0 +1,25 @@
+{% extends ('admin/admin_base.html' if studio else 'team/base.html') %}
+{% block title %}My Official replies · DocoDive{% endblock %}
+{% block content %}
+<header class="studio-section-heading"><div><h1>My Official replies</h1><p>Review and manage your latest 20 published replies.</p></div></header>
+<section class="studio-panel" aria-label="My replies">
+  {% for kind,id,text,stamp in replies %}
+  <details class="team-message-card">
+    <summary><span><strong>{{ {'feedback':'Suggestion','review':'Review','comment':'Book discussion','suggestion-thread':'Suggestion discussion'}[kind] }}</strong> <small>{{ stamp }}</small></span>{{ icon('chevron-down') }}</summary>
+    <div class="team-message-body">
+      <form method="post" class="team-form">
+        {% include 'team/_workflow_csrf.html' %}
+        <input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="reply_id" value="{{ id }}">
+        <label>Reply<textarea name="reply" class="form-control" rows="3" required maxlength="5000">{{ text }}</textarea></label>
+        <button class="btn btn-primary" name="action" value="edit">{{ icon('edit') }} Save changes</button>
+      </form>
+      <form method="post" class="studio-actions" data-confirm="Delete your Official reply?">
+        {% include 'team/_workflow_csrf.html' %}
+        <input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="reply_id" value="{{ id }}">
+        <button class="btn btn-danger" name="action" value="delete">{{ icon('trash') }} Delete my reply</button>
+      </form>
+    </div>
+  </details>
+  {% else %}<p>No editable replies recorded for this account.</p>{% endfor %}
+</section>
+{% endblock %}

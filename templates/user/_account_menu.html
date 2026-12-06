@@ -1,14 +1,26 @@
 {% from 'user/_icons.html' import icon %}
+{% from 'user/_official_review_reply.html' import staff_tick_label, verified_tick %}
+{% from 'shared/_navbar_avatar.html' import navbar_avatar %}
+{% set roles = workspace_badges(session.get('user_id')) if workspace_badges is defined else {} %}
+{% set display_name=session.get('user_display_name') or session.get('user_name') %}
 <div class="dropdown reader-account-dropdown">
-  <button class="btn account-menu-trigger" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-controls="readerAccountMenu" aria-label="Open account menu">
-    {% if session.get('avatar_url') %}<img id="navbarAvatar" src="{{ session.get('avatar_url') }}" alt="" width="30" height="30" onerror="this.onerror=null;this.src='{{ url_for('static',filename='images/default-avatar.jpg') }}';">{% else %}<span class="avatar-fallback">{{ (session.get('user_display_name') or session.get('user_name') or 'UU')[:2]|upper }}</span>{% endif %}
-    <span class="account-trigger-name">{{ session.get('user_display_name') or session.get('user_name') }}{% if current_user_is_official %} {{ icon('check-circle') }}{% endif %}</span>
+  <button class="btn account-menu-trigger" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-controls="readerAccountMenu" aria-label="Open account menu{% if roles.badge %} · {{ staff_tick_label(roles.badge) }}{% endif %}">
+    {{ navbar_avatar(session.get('avatar_url'), display_name, public=true) }}
+    <span class="account-trigger-name">{{ display_name }}</span>{{ verified_tick(roles.badge) }}
   </button>
   <ul class="dropdown-menu dropdown-menu-end account-menu-list" id="readerAccountMenu">
-    <li class="account-menu-identity"><span>YOUR DOCODIVE ACCOUNT</span><strong>{{ session.get('user_display_name') or session.get('user_name') }}</strong><small>@{{ session.get('user_name') }}</small></li>
-    {% for href,label,symbol,tone in [('/user/profile/' ~ session.get('user_name',''),'My Profile','user','indigo'),('/user/favorites','My Favorites','heart','rose'),('/user/history','Download History','clock','teal'),('/user/stats','My Library Stats','chart','blue'),('/user/preferences','Notification preferences','bell','amber'),('/user/settings','Account settings','settings','slate')] %}
+    <li class="account-menu-identity"><span>YOUR DOCODIVE ACCOUNT</span><strong class="official-review-name">{{ display_name }}{{ verified_tick(roles.badge) }}</strong><small>@{{ session.get('user_name') }}</small></li>
+    {% if current_user_is_official %}
+    {% set account_links = [('/user/profile/' ~ session.get('user_name',''),'My Profile','user','indigo'),('/user/profile/edit','Edit profile','edit','teal'),('/user/preferences','Notification preferences','bell','amber'),('/user/settings','Account settings','settings','slate')] %}
+    {% else %}
+    {% set account_links = [('/user/profile/' ~ session.get('user_name',''),'My Profile','user','indigo'),('/user/favorites','My Favorites','heart','rose'),('/user/history','Download History','clock','teal'),('/user/stats','My Library Stats','chart','blue'),('/user/preferences','Notification preferences','bell','amber'),('/user/settings','Account settings','settings','slate')] %}
+    {% endif %}
+    {% for href,label,symbol,tone in account_links %}
     <li><a class="dropdown-item" href="{{ href }}"><span class="account-menu-icon nav-tone-{{ tone }}">{{ icon(symbol) }}</span><span>{{ label }}</span></a></li>
     {% endfor %}
+    {% if roles.support or roles.studio %}
+    <li><a class="dropdown-item" href="{{ url_for('community_staff.dashboard') }}"><span class="account-menu-icon nav-tone-blue">{{ icon('chart') }}</span><span>Dashboard</span></a></li>
+    {% endif %}
     <li><hr class="dropdown-divider"></li><li><a class="dropdown-item account-logout" href="/user/logout"><span class="account-menu-icon nav-tone-rose">{{ icon('logout') }}</span><span>Log out</span></a></li>
   </ul>
 </div>

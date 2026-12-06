@@ -1,0 +1,65 @@
+{% from 'admin/_icons.html' import icon %}
+
+{% macro trend_plot(plot, kind, label, second_label=none) %}
+{% if plot and plot.visible %}
+<svg class="s05-plot" viewBox="0 0 480 165" role="img" aria-label="{{ label }}{% if second_label %} and {{ second_label }}{% endif %} by UTC period. Exact daily values follow.">
+  {% for y,value in plot.grid %}<line class="s05-gridline" x1="42" y1="{{ y }}" x2="467" y2="{{ y }}"></line><text text-anchor="end" x="35" y="{{ y+4 }}">{{ value }}</text>{% endfor %}
+  {% if kind=='line' %}
+    <polygon class="s05-area" points="{{ plot.points[0].x }},137 {{ plot.line }} {{ plot.points[-1].x }},137"></polygon>
+    <polyline class="s05-line" points="{{ plot.line }}"></polyline>
+    {% if second_label %}<polyline class="s05-line s05-line-alt" points="{{ plot.line_alt }}"></polyline>{% endif %}
+  {% endif %}
+  {% for point in plot.points %}
+    {% if kind=='line' %}<circle class="s05-dot" cx="{{ point.x }}" cy="{{ point.y }}" r="3.4"><title>{{ point.date }} · {{ point.first }} {{ label|lower }}</title></circle>
+    {% else %}
+    <rect class="s05-bar" x="{{ point.x-11 }}" y="{{ 137-point.h1 }}" width="10" height="{{ point.h1 }}" rx="2"><title>{{ point.date }} · {{ point.first }} {{ label|lower }}</title></rect>
+    <rect class="s05-bar s05-bar-alt" x="{{ point.x+1 }}" y="{{ 137-point.h2 }}" width="10" height="{{ point.h2 }}" rx="2"><title>{{ point.date }} · {{ point.second }} {{ second_label|lower }}</title></rect>
+    {% endif %}
+    {% if loop.first or loop.last or (loop.index % 2 == 0 and not loop.revindex==2) %}<text x="{{ point.x }}" y="157" text-anchor="middle">{{ point.label }}</text>{% endif %}
+  {% endfor %}
+</svg>
+{% else %}<p class="s05-empty">No {{ label|lower }}{% if second_label %} or {{ second_label|lower }}{% endif %} recorded for this period.</p>{% endif %}
+{% endmacro %}
+
+{% macro exact_table(label, headers, rows, extra_class='') %}
+<div class="s05-table-region {{ extra_class }}" tabindex="0" role="region" aria-label="{{ label }}">
+  <table class="s05-table">
+    <caption class="visually-hidden">{{ label }}</caption>
+    <thead><tr>{% for label in headers %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in rows %}<tr><th scope="row">{{ row[0] }}</th>{% for value in row[1:headers|length] %}<td>{{ value }}</td>{% endfor %}</tr>
+    {% else %}<tr><td colspan="{{ headers|length }}">No records in this period.</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% endmacro %}
+
+{% macro issue_mix(tickets, link=none, title='Tickets by Issue Type') %}
+<section class="studio-panel s05-issue" aria-labelledby="s05-issue-title">
+  <h2 id="s05-issue-title">{{ icon('eye') }} {{ title }}</h2>
+  {% if tickets and tickets.total %}
+  <div class="s05-issue-content">
+    <svg class="s05-donut" viewBox="0 0 126 126" aria-hidden="true">
+      <circle cx="63" cy="63" r="48" fill="none" stroke-width="15" class="s05-donut-track"></circle>
+      {% for row in tickets.categories %}
+      <circle cx="63" cy="63" r="48" fill="none" stroke-width="15" pathLength="100" stroke-dasharray="{{ row.percent }} {{ 100-row.percent }}" stroke-dashoffset="{{ -row.start }}" transform="rotate(-90 63 63)" class="s05-slice" data-color="{{ loop.index0 % 6 }}"></circle>
+      {% endfor %}
+      <text x="63" y="62" text-anchor="middle" class="s05-donut-value">{{ tickets.total }}</text><text x="63" y="80" text-anchor="middle">Total</text>
+    </svg>
+    <ul class="s05-issue-legend" aria-label="{{ tickets.total }} tickets by issue type">
+      {% for row in tickets.categories %}<li><span class="s05-legend-dot" data-color="{{ loop.index0 % 6 }}"></span><span>{{ row.label }}</span><strong>{{ row.count }} <small>({{ '%.1f'|format(row.percent) }}%)</small></strong></li>{% endfor %}
+    </ul>
+  </div>
+  {% else %}<p class="s05-empty">{{ 'No tickets in the selected scope.' if tickets else 'Ticket records are temporarily unavailable.' }}</p>{% endif %}
+  {% if link %}<a class="btn btn-secondary s05-detail-link" href="{{ link }}">Report details {{ icon('arrow-right') }}</a>{% endif %}
+</section>
+{% endmacro %}
+
+{% macro insights(report) %}
+<section class="studio-panel s05-insights" aria-labelledby="s05-insights-title">
+  <h2 id="s05-insights-title">{{ icon('activity') }} Key Insights</h2>
+  <ul>
+    <li>{{ icon('check') }}<div><strong>Ticket resolution rate</strong><span>{% if report.tickets and report.tickets.rate is not none %}{{ '%g'|format(report.tickets.rate) }}% ({{ report.tickets.counts.resolved }} of {{ report.tickets.total }} tickets){% else %}Unavailable for this scope{% endif %}</span></div></li>
+    <li>{{ icon('book') }}<div><strong>Help Center</strong><span>{{ report.help_count if report.help_count is not none else 'Unavailable' }}{% if report.help_count is not none %} live versions published in the period{% endif %}</span></div></li>
+    <li>{{ icon('users') }}<div><strong>Community</strong><span>{{ report.suggestions }} suggestions · {{ report.replies }} audited replies</span></div></li>
+  </ul>
+</section>
+{% endmacro %}

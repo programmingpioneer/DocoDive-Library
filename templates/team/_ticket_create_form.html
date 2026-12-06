@@ -1,0 +1,27 @@
+{% set draft = draft|default({}) %}
+<form class="team-form" method="post" action="{{ url_for(panel ~ '.support_ticket', key=new_key) }}">
+  {% include 'team/_workflow_csrf.html' %}
+  <input type="hidden" name="action" value="create">
+  {% if draft.source and draft.source_id %}
+    <input type="hidden" name="source" value="{{ draft.source }}">
+    <input type="hidden" name="source_id" value="{{ draft.source_id }}">
+    <p class="studio-data-note">Linked to inbox record #{{ draft.source_id }}.</p>
+  {% endif %}
+  <label for="ticket-title">Title</label>
+  <input class="form-control" id="ticket-title" name="title" maxlength="160" required value="{{ draft.title|default('') }}">
+  <label for="ticket-kind">Issue type</label>
+  <select class="form-select" id="ticket-kind" name="kind" required>
+    {% for value,label in kinds.items() %}<option value="{{ value }}"{% if value == draft.kind|default('general') %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <label for="ticket-priority">Priority</label>
+  <select class="form-select" id="ticket-priority" name="priority" required>
+    {% for value,label in priorities.items() %}<option value="{{ value }}"{% if value == draft.priority|default('normal') %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <label for="ticket-body">Description</label>
+  <textarea class="form-control" id="ticket-body" name="body" rows="4" maxlength="8000" required>{{ draft.body|default('') }}</textarea>
+  <label for="ticket-book">Published book ID (optional)</label>
+  <input class="form-control" id="ticket-book" name="book_id" inputmode="numeric" maxlength="18" value="{{ draft.book_id|default('') }}">
+  {% if not setup_required %}
+  <button type="submit" class="btn btn-primary" data-loading-text="Opening ticket">{{ icon('plus') }} Open ticket</button>
+  {% endif %}
+</form>

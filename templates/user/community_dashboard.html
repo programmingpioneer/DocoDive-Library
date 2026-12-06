@@ -1,0 +1,137 @@
+{% extends 'user/base.html' %}
+{% from 'user/_icons.html' import icon %}
+{% block title %}Community Dashboard | DocoDive{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/community-dashboard.css',v='20261115-layout') }}">{% endblock %}
+{% macro timestamp(value) %}
+  {% if value and value.isoformat is defined %}
+    <time datetime="{{ value.isoformat() }}Z">{{ value.strftime('%d %b %Y, %H:%M') }} UTC</time>
+  {% elif value %}
+    <span>{{ value }} UTC</span>
+  {% else %}
+    <span>Date unavailable</span>
+  {% endif %}
+{% endmacro %}
+{% block content %}
+<div class="community-staff-dashboard">
+  <header class="community-staff-heading">
+    <span class="community-staff-mark" aria-hidden="true">{{ icon('shield') }}</span>
+    <div class="community-staff-heading-copy">
+      {% if not unavailable %}<p class="community-staff-scope">{{ 'Studio access' if studio_scope else 'Official Support' }}</p>{% endif %}
+      <h1>Community Dashboard</h1>
+      <p>Review community queues and track moderation activity.</p>
+    </div>
+    {% if not unavailable %}
+    <nav class="community-staff-jumps" aria-label="Dashboard sections">
+      <a class="community-staff-button" href="#community-queues">{{ icon('inbox') }} Review queues</a>
+      <a class="community-staff-button" href="#community-removals">{{ icon('clock') }} Removal history</a>
+    </nav>
+    {% endif %}
+  </header>
+
+  {% if unavailable %}
+  <section class="community-staff-panel community-staff-recovery" aria-labelledby="community-unavailable">
+    <span class="community-staff-icon tone-amber">{{ icon('info') }}</span>
+    <div><h2 id="community-unavailable">Dashboard temporarily unavailable</h2><p>Community activity could not load. Try again shortly.</p></div>
+    <a class="community-staff-button community-staff-primary" href="{{ request.path }}">{{ icon('refresh') }} Retry dashboard</a>
+  </section>
+  {% else %}
+  {% set tones={'lightbulb':'amber','star':'violet','message':'blue','book':'green','inbox':'amber','users':'violet'} %}
+  <dl class="community-staff-metrics{{ ' is-studio' if studio_scope else '' }}" aria-label="Community totals">
+    {% for label,glyph,value in cards %}
+    <div class="community-staff-metric">
+      <dt>{{ label }}</dt>
+      <dd>{{ '{:,}'.format(value) }}</dd>
+      <span class="community-staff-icon tone-{{ tones[glyph] }}" aria-hidden="true">{{ icon(glyph) }}</span>
+    </div>
+    {% endfor %}
+  </dl>
+
+  <div class="community-staff-workspace">
+    <section class="community-staff-panel community-staff-queues" id="community-queues" aria-labelledby="community-queues-heading">
+      <header class="community-staff-panel-heading"><h2 id="community-queues-heading">Review queues</h2><p>Latest items from each part of the community.</p></header>
+      {% set queue_icons=['lightbulb','star','message'] %}
+      {% for label,rows,href in latest %}
+      {% set glyph=queue_icons[loop.index0] %}
+      <section class="community-staff-queue">
+        <div class="community-staff-queue-heading">
+          <span class="community-staff-icon tone-{{ tones[glyph] }}" aria-hidden="true">{{ icon(glyph) }}</span>
+          <h3>{{ label }}</h3>
+          <a class="community-staff-button community-staff-queue-link" href="{{ href }}" aria-label="Open queue for {{ label|lower }}">View queue {{ icon('arrow-right') }}</a>
+        </div>
+        {% if rows %}
+        <ul class="community-staff-queue-list">
+          {% for row in rows %}
+          <li>
+            {% if row|length > 2 %}<a class="community-staff-item-title" href="{{ url_for('book_detail',book_id=row[2],slug=row[3] or row[2],_anchor='discussion') }}">{{ row[0] }}</a>
+            {% else %}<span class="community-staff-item-title">{{ row[0] }}</span>{% endif %}
+            <span class="community-staff-meta">{{ timestamp(row[1]) }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}<p class="community-staff-queue-empty">No items in this queue.</p>{% endif %}
+      </section>
+      {% endfor %}
+    </section>
+
+    {% set reply_label='Official replies' if studio_scope else 'Your Official replies' %}
+    {% set received_total=trends|sum(attribute=1) %}
+    {% set reply_total=trends|sum(attribute=2) %}
+    <section class="community-staff-panel community-staff-activity" aria-labelledby="community-activity-heading">
+      <header class="community-staff-panel-heading">
+        <h2 id="community-activity-heading">Daily community activity</h2>
+        <p>{{ icon('calendar') }} Last 14 days · UTC</p>
+      </header>
+      <dl class="community-staff-legend">
+        <div><dt>Suggestions received</dt><dd>{{ '{:,}'.format(received_total) }}</dd></div>
+        <div><dt>{{ reply_label }}</dt><dd>{{ '{:,}'.format(reply_total) }}</dd></div>
+      </dl>
+      <div class="community-staff-plot">
+        {% if received_total or reply_total %}
+        <div class="community-staff-chart" aria-hidden="true">
+          {% for day,received,replied in trends %}
+          <div class="community-staff-day" title="{{ day }} · {{ received }} suggestions · {{ replied }} replies">
+            <div class="community-staff-bars"><span style="--bar-size:{{ received / peak * 100 }}%"></span><span style="--bar-size:{{ replied / peak * 100 }}%"></span></div>
+            <span class="community-staff-day-label">{{ day[-2:] }}</span>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="community-staff-empty">{{ icon('chart') }}<p>No suggestions or Official replies recorded in this period.</p></div>
+        {% endif %}
+      </div>
+      <details class="community-staff-counts">
+        <summary>{{ icon('calendar') }} View daily counts {{ icon('chevron-down') }}</summary>
+        <table>
+          <caption class="visually-hidden">Daily community activity in UTC</caption>
+          <thead><tr><th scope="col">Date</th><th scope="col">Suggestions received</th><th scope="col">{{ reply_label }}</th></tr></thead>
+          <tbody>{% for day, received, replied in trends %}<tr><th scope="row"><time datetime="{{ day }}">{{ day }}</time></th><td>{{ received }}</td><td>{{ replied }}</td></tr>{% endfor %}</tbody>
+        </table>
+      </details>
+    </section>
+  </div>
+
+  <section class="community-staff-panel" id="community-removals" aria-labelledby="community-removals-heading">
+    <header class="community-staff-panel-heading">
+      <h2 id="community-removals-heading">{{ 'Recent removals' if studio_scope else 'Your recent removals' }}</h2>
+      <p>Latest 25 actions with reasons and email status.</p>
+    </header>
+    {% if removals %}
+    <ul class="community-staff-history">
+      {% for reference,kind,reason,created,key,sent,recorded,actor in removals %}
+      <li>
+        <div class="community-staff-history-heading">
+          <strong>{{ removal_labels.get(kind,'Community post')|capitalize }}</strong>
+          <span class="community-staff-status tone-{{ 'green' if sent else 'amber' if recorded else 'blue' }}">{{ icon('check-circle' if sent else 'clock' if recorded else 'info') }} {{ 'Email sent' if sent else 'Email queued' if recorded else 'Delivery record expired' if key else 'No email address' }}</span>
+        </div>
+        <p>{{ reason }}</p>
+        <div class="community-staff-meta community-staff-record-meta">{{ timestamp(created) }}<span>Reference <code>{{ reference }}</code></span>{% if studio_scope %}<span>Moderator #{{ actor }}</span>{% endif %}</div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="community-staff-empty community-staff-removals-empty">{{ icon('shield') }} <p>No removals recorded.</p></div>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

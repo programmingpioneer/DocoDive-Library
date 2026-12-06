@@ -1,0 +1,49 @@
+{% extends ('admin/admin_base.html' if studio else 'team/base.html') %}
+{% block title %}{{ 'Support content approvals' if studio else 'Help content' }} · DocoDive{% endblock %}
+{% block content %}
+{% set queue_state = queue_state|default('') %}
+{% set queue_states = queue_states|default({}) %}
+<header class="studio-section-heading{% if studio %} ticket-heading{% endif %}"><div><h1>{{ icon('book') }} {{ 'Support content approvals' if studio else 'Help content' }}</h1><p>{{ 'Review exact revisions before publishing them to the Help Center.' if studio else 'Write guides and FAQs, and follow their review status.' }}</p></div><a href="{{ url_for('help_center') }}" class="btn btn-secondary">{{ icon('external') }} Help Center</a>{% if not studio %}<a class="btn btn-primary" href="#new-draft">{{ icon('plus') }} New draft</a>{% endif %}</header>
+{% set queue_counts = queue_counts|default(none) %}
+{% if studio and queue_counts is not none %}
+  {% set workspace_metrics=[('Pending review',queue_counts.get('pending',0),'inbox','gold'),('Approved',queue_counts.get('approved',0),'check','teal'),('Published versions',queue_counts.get('published',0),'book','blue'),('Changes requested',queue_counts.get('changes_requested',0),'edit','purple'),('Rejected',queue_counts.get('rejected',0),'x','purple')] %}
+{% else %}
+  {% set workspace_metrics=[('Pending review',items|selectattr('state','equalto','pending')|list|length,'inbox','gold'),('Approved',items|selectattr('state','equalto','approved')|list|length,'check','teal'),('Published versions',items|selectattr('published')|list|length,'book','blue')] %}
+{% endif %}
+<div class="article-queue-metrics">{% include 'admin/_metric_strip.html' %}</div>
+<div class="studio-workflow-layout{% if studio %} workflow-single{% endif %}">
+  <section class="studio-panel" aria-labelledby="help-queue-heading">
+    <h2 id="help-queue-heading" tabindex="-1">{{ icon('inbox') }} {{ queue_states.get(queue_state, 'Review queue') if studio else 'Drafts and published help' }}</h2>
+    {% if studio and queue_states %}
+    <nav class="ticket-status-nav" aria-label="Revision status">
+      {% for state,label in dict({'':'All articles'}, **queue_states).items() %}
+      <a class="btn btn-secondary" href="{{ url_for(panel ~ '.help_articles',state=state or none) }}"{% if state==queue_state %} aria-current="page"{% endif %}>{{ label }}{% if queue_counts is not none %} <span class="catalogue-tab-count">{{ queue_counts.get(state,0) }}</span>{% endif %}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+    <p class="studio-data-note">{{ 'Showing up to 50 live revisions.' if queue_state=='published' else ('Showing up to 50 matching revisions.' if queue_state else 'Showing up to 50 articles, with review items first.') }}{% if queue_counts is none %} The counts above describe this list.{% endif %}</p>
+    {% with entries=items %}{% include 'team/_article_queue.html' %}{% endwith %}
+  </section>
+  {% if not studio %}<section class="studio-panel" id="new-draft" tabindex="-1"><h2>{{ icon('edit') }} New draft</h2>
+    <form class="team-form" method="post" action="{{ url_for(panel ~ '.help_article',key=new_key) }}">
+      {% include 'team/_workflow_csrf.html' %}<input type="hidden" name="action" value="create">
+      {% include 'team/_article_fields.html' %}
+      <button class="btn btn-primary" type="submit">{{ icon('check') }} Save draft</button>
+    </form>
+  </section>{% endif %}
+</div>
+<details class="workspace-insights">
+<summary>{{ icon('chart') }} Review activity</summary>
+{% set activity=article_activity|default({}) %}
+<section class="studio-panel team-trend"><h2>{{ icon('chart') }} Review activity · Last 30 UTC days</h2>
+{% if activity.submit or activity.publish %}
+  <div class="team-trend-plot" data-team-trend hidden><svg role="img" aria-label="Daily submissions and publications. Exact totals are listed below." viewBox="0 0 600 180"></svg></div>
+  <details class="studio-chart-data"><summary>{{ icon('grid') }} View exact records</summary>
+  {% for action,label,series in [('submit','Submissions','suggestions'),('publish','Publications','replies')] %}
+  <div data-team-series="{{ series }}"><table class="table"><caption>{{ label }}</caption><thead><tr><th scope="col">UTC day</th><th scope="col">{{ label }}</th></tr></thead><tbody>{% for day,count in activity.get(action,[]) %}<tr><th scope="row">{{ day }}</th><td>{{ count }}</td></tr>{% else %}<tr><td colspan="2">No records in this period.</td></tr>{% endfor %}</tbody></table></div>
+  {% endfor %}</details>
+{% else %}<p class="studio-data-note">No submissions or publications recorded in this period.</p>{% endif %}
+</section>
+</details>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/support-trend.js',v='20261114-master') }}" defer></script>{% endblock %}

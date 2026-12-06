@@ -1,0 +1,16 @@
+{% from 'admin/_icons.html' import icon %}
+{% macro workspace_notice(message, category='info', dynamic=false, message_id=none) %}
+  {% set tone = category if category in ('success', 'info', 'warning', 'danger') else 'info' %}
+  <div class="workspace-notice workspace-notice--{{ tone }}" data-workspace-notice{% if dynamic %} data-workspace-tone="{{ tone }}" hidden{% endif %}>
+    <div class="workspace-notice-copy" role="{{ 'alert' if tone in ('danger', 'warning') else 'status' }}">
+      {{ icon({'success':'check','warning':'info','danger':'info','info':'info'}[tone]) }}
+      <span data-notice-message{% if message_id %} id="{{ message_id }}"{% endif %}>{{ message }}</span>
+    </div>
+    <button type="button" class="workspace-notice-close" aria-label="Dismiss message" data-dismiss-workspace-notice hidden>{{ icon('close') }}</button>
+  </div>
+{% endmacro %}
+{% macro workspace_flashes() %}
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+    {{ workspace_notice(message, category) }}
+  {% endfor %}
+{% endmacro %}

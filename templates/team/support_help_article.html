@@ -1,0 +1,38 @@
+{% extends 'team/_help_shell.html' %}
+{% from 'team/_support_help_fields.html' import article_form with context %}
+{% block title %}{{ preview.title }} · DocoDive Official Support{% endblock %}
+{% block content %}
+{% set can_edit=item.can_edit and preview.revision==item.revision and item.state in ('draft','changes_requested','rejected','published') %}
+<div class="support-help-page support-help-editor-page help-article-page">
+  <a class="help-back" href="{{ url_for('team.help_articles') }}">{{ icon('arrow-left') }} All articles</a>
+  <header class="support-help-heading">
+    <div><h1>{{ preview.title }}</h1><p>{{ kinds.get(preview.kind,preview.kind) }} · Revision {{ preview.revision }}</p></div>
+    <span class="help-state" data-state="{{ preview.state }}">{{ 'Live version' if preview.revision==item.published else ('Draft' if preview.state=='draft' else states.get(preview.state,preview.state|capitalize)) }}</span>
+  </header>
+  <div class="help-detail-layout">
+    <div class="help-detail-primary">
+      {% if can_edit %}
+      <section class="studio-panel help-editor-panel" aria-labelledby="help-edit-title">
+        <h2 id="help-edit-title">{{ icon('edit') }} {{ 'Propose an update' if item.published==item.revision else 'Edit draft' }}</h2>
+        {{ article_form(item.id,kinds,item,false,item.revision) }}
+      </section>
+      {% endif %}
+      <section class="studio-panel" aria-labelledby="help-preview-title">
+        <h2 id="help-preview-title">{{ icon('eye') }} Preview · Revision {{ preview.revision }}</h2>
+        <div class="workflow-prose">{{ preview.body }}</div>
+      </section>
+    </div>
+    <aside class="studio-panel" aria-labelledby="help-version-heading">
+      <h2 id="help-version-heading">{{ icon('book') }} Revisions</h2>
+      {% if item.published %}<p><a href="{{ url_for('help_article_public',key=item.id) }}">View live revision {{ item.published }} in Help Center</a></p>{% endif %}
+      {% if preview.revision!=item.revision %}<p><a href="{{ url_for('team.help_article',key=item.id) }}">Open current visible revision {{ item.revision }}</a></p>{% endif %}
+      <ul class="help-version-list">
+      {% for row in revisions %}
+        <li><a href="{{ url_for('team.help_article',key=item.id,revision=row.revision) }}"{% if row.revision==preview.revision %} aria-current="page"{% endif %}>Revision {{ row.revision }}</a><span class="help-state" data-state="{{ row.state }}">{{ 'Live' if row.revision==item.published else ('Previously published' if row.state=='published' else ('Draft' if row.state=='draft' else states.get(row.state,row.state|capitalize))) }}</span></li>
+      {% endfor %}
+      </ul>
+    </aside>
+  </div>
+  {% set audit_heading='Review history' %}{% include 'team/_workflow_history.html' %}
+</div>
+{% endblock %}

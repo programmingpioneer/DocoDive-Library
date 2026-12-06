@@ -1,0 +1,17 @@
+{% extends 'user/_lesson_base.html' %}
+
+{% block extra_css %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/python-learning.css', v='20261129-learning') }}">
+{% endblock %}
+
+{% block lesson_content %}
+  <div class="python-learning">
+    {% block python_content %}{% endblock %}
+  </div>
+{% endblock %}
+
+{% block scripts %}
+  {{ super() }}
+  <script defer src="{{ url_for('static', filename='js/python-learning.js', v='20261129-learning') }}"></script>
+{% endblock %}

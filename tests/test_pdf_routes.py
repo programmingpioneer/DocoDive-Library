@@ -32,6 +32,49 @@ class Resource:
         self.closed = True
 
 
+class BookMetricBoundaryTests(unittest.TestCase):
+    def setUp(self):
+        from test_optional_review_backend import Database
+
+        self.database = Database()
+        self.addCleanup(self.database.db.close)
+        self.database.db.executescript("""
+            ALTER TABLE documents ADD COLUMN download_count INT DEFAULT 0;
+            ALTER TABLE documents ADD COLUMN view_count INT DEFAULT 0;
+            CREATE TABLE download_history (user_id INT, book_id INT);
+            UPDATE documents SET download_count=4,view_count=9 WHERE id IN (4,5);
+        """)
+        app = Flask(__name__)
+        app.secret_key = 'isolated-book-metrics'
+        scope = dict(mysql=SimpleNamespace(connection=self.database), jsonify=jsonify, session=session)
+        for name, path, method in (
+            ('book_counts', '/api/book/<int:book_id>/counts', 'GET'),
+            ('track_download_route', '/api/download/<int:book_id>', 'POST'),
+        ):
+            app.add_url_rule(path, name, load_function(name, scope), methods=[method])
+        self.client = app.test_client()
+
+    def test_public_counts_hide_pending_books(self):
+        self.assertEqual(self.client.get('/api/book/4/counts').json,
+                         {'download_count':4, 'view_count':9})
+        pending = self.client.get('/api/book/5/counts')
+        missing = self.client.get('/api/book/999/counts')
+        self.assertEqual((pending.status_code, pending.json), (404, missing.json))
+
+    def test_legacy_tracking_acknowledges_without_fabricating_a_download(self):
+        self.assertEqual(self.client.post('/api/download/4').status_code, 401)
+        with self.client.session_transaction() as state:
+            state['user_id'] = 1
+        published = self.client.post('/api/download/4')
+        self.assertEqual(published.status_code, 200)
+        self.assertEqual(published.json, {'success': True, 'recorded': False})
+        self.assertEqual(self.client.post('/api/download/5').status_code, 404)
+        self.assertEqual(self.client.post('/api/download/999').status_code, 404)
+        self.assertEqual(self.database.db.execute('SELECT COUNT(*) FROM download_history').fetchone(), (0,))
+        counters = self.database.db.execute('SELECT download_count FROM documents WHERE id IN (4,5) ORDER BY id')
+        self.assertEqual(counters.fetchall(), [(4,), (4,)])
+
+
 class PDFRouteTests(unittest.TestCase):
     def setUp(self):
         import re
@@ -65,9 +108,10 @@ class PDFRouteTests(unittest.TestCase):
                      mysql=SimpleNamespace(connection=self.connection),
                      r2_client=SimpleNamespace(meta=SimpleNamespace(endpoint_url='https://account.r2.cloudflarestorage.com')),
                      R2_BUCKET='fixture-bucket', R2_PUBLIC_BASE='https://assets.example.test',
+                     book_asset_bucket=lambda key:'fixture-bucket',
                      extract_r2_key=lambda value:'docodive/uploads/real_unique.pdf' if value.startswith('https://assets.example.test/') else None,
                      trusted_public_pdf_url=lambda *args:None, open_pdf_object=open_object,
-                     PDFDeliveryError=DeliveryError)
+                     PDFDeliveryError=DeliveryError,is_official_user=lambda uid:False)
         self.scope = scope
         for name in ('_pdf_error_response', '_pdf_filename', '_serve_book_pdf', 'download_book', 'book_pdf', 'read_book'):
             load_function(name, scope)
@@ -80,6 +124,26 @@ class PDFRouteTests(unittest.TestCase):
 
     def writes(self):
         return [sql for sql,args in self.sql if sql.lstrip().startswith(('UPDATE','INSERT'))]
+
+    def test_studio_preview_only_reads_pending_pdf_without_counting_downloads(self):
+        with self.app.test_request_context('/admin-studio/pending/4/pdf'):
+            response = self.scope['_serve_book_pdf'](4, studio_preview=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("approved=0 AND status='pending'", self.sql[0][0])
+            self.assertEqual(self.writes(), [])
+            response.close()
+
+    def test_private_submission_pdf_uses_private_bucket_without_public_fallback(self):
+        key = 'docodive/private/uploads/fixture.pdf'
+        self.scope.update(extract_r2_key=lambda value:key, book_asset_bucket=lambda value:'private-bucket')
+        self.row = (key, 'A useful book', 'useful-book')
+        with self.app.test_request_context('/admin-studio/pending/4/pdf'):
+            response = self.scope['_serve_book_pdf'](4, studio_preview=True)
+            self.assertEqual(response.status_code, 200)
+            args, kwargs = self.calls[0]
+            self.assertEqual(args[1:], ('private-bucket', key))
+            self.assertIsNone(kwargs['public_url'])
+            response.close()
 
     def test_inline_pdf_streams_without_download_metrics(self):
         response = self.client.get('/book/4/pdf', buffered=True)

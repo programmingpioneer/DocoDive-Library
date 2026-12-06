@@ -1,0 +1,90 @@
+{% extends ('admin/admin_base.html' if studio else 'team/base.html') %}
+{% block title %}{{ 'Escalated issues' if studio else 'Support tickets' }} · DocoDive{% endblock %}
+{% block content %}
+{% set queue_endpoint = panel ~ '.support_tickets' %}
+{% set detail_endpoint = panel ~ '.support_ticket' %}
+{% set active_state = selected or ('escalated' if studio else 'all') %}
+{% set category_labels = dict(kinds, removal='Content removal request') %}
+<header class="studio-section-heading ticket-heading">
+  <div><h1>{{ icon('inbox') }} {{ 'Escalated issues' if studio else 'Support tickets' }}</h1>
+  <p>{{ 'Review escalations and removal requests from Official Support.' if studio else 'Create tickets, coordinate replies and hand off issues to Admin Studio.' }}</p></div>
+  {% if not studio %}<a class="btn btn-primary" href="{{ url_for(queue_endpoint, view='new', source=draft.source|default(none), source_id=draft.source_id|default(none)) }}">{{ icon('plus') }} New ticket</a>{% endif %}
+</header>
+{% set workspace_metrics=[('Open or reopened',counts.get('open',0)+counts.get('reopened',0),'inbox','blue'),('In progress',counts.get('in_progress',0),'clock','purple'),('Escalated',counts.get('escalated',0),'shield','gold'),('Resolved',counts.get('resolved',0),'check','teal')] %}
+{% include 'admin/_metric_strip.html' %}
+
+<div class="studio-workflow-layout ticket-queue-layout{% if studio and active_state=='resolved' %} ticket-queue-resolved{% endif %}">
+  <section class="studio-panel" aria-labelledby="ticket-queue-title">
+    <h2 id="ticket-queue-title">{{ icon('inbox') }} Ticket queue</h2>
+    <nav class="ticket-status-nav" aria-label="Ticket status">
+      {% for state,label in dict(all='All tickets', **states).items() %}
+      <a class="btn btn-secondary"{% if state==active_state %} aria-current="page"{% endif %} href="{{ url_for(queue_endpoint, state=state) }}">{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <ul class="workflow-records ticket-queue-list">
+      {% for item in items %}
+      <li{% if studio and preview and preview.id==item.id %} class="ticket-queue-selected"{% endif %}>
+        <div>
+          <a href="{{ url_for(detail_endpoint, key=item.id) }}">{{ item.title }}</a>
+          <small>#{{ item.id[:8] }} · {{ category_labels.get(item.kind,'Ticket') }}</small>
+        </div>
+        <div class="ticket-row-meta">
+          <span class="studio-status">{{ states.get(item.state,item.state|capitalize) }}</span>
+          <span class="studio-status{% if item.priority=='high' %} studio-status--danger{% endif %}">{{ item.priority|capitalize }} priority</span>
+          {% if studio %}
+          <a class="btn btn-ghost ticket-preview-link" href="{{ url_for(queue_endpoint,state=active_state,ticket=item.id) }}#ticket-preview" aria-label="Preview {{ item.title }}"{% if preview and preview.id==item.id %} aria-current="true"{% endif %}>Preview</a>
+          {% endif %}
+        </div>
+      </li>
+      {% else %}
+      <li class="moderation-empty">
+        {% set empty_labels = {'open':'No open issues', 'in_progress':'No issues in progress', 'escalated':'No escalated issues', 'resolved':'No resolved issues'} %}
+        <strong>{{ empty_labels.get(active_state, 'No tickets match this view.') if studio else 'No tickets match this view.' }}</strong>
+        {% if studio and active_state != 'all' %}<a class="btn btn-secondary" href="{{ url_for(queue_endpoint,state='all') }}">View all tickets</a>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% if items|length==50 %}<p class="studio-data-note">Showing the latest 50 tickets for this status.</p>{% endif %}
+  </section>
+  {% if studio %}
+    {% if preview %}
+    <section class="studio-panel ticket-queue-preview" aria-labelledby="ticket-preview">
+      <h2 id="ticket-preview" tabindex="-1">{{ icon('info') }} Issue preview</h2>
+      <h3>{{ preview.title }}</h3>
+      <dl class="studio-detail-list">
+        <div><dt>Type</dt><dd>{{ category_labels.get(preview.kind,'Ticket') }}</dd></div>
+        <div><dt>Status</dt><dd>{{ states.get(preview.state,preview.state|capitalize) }}</dd></div>
+        <div><dt>Priority</dt><dd>{{ preview.priority|capitalize }}</dd></div>
+        <div><dt>Assigned to</dt><dd>{{ 'Member #' ~ preview.assignee if preview.assignee else 'Unassigned' }}</dd></div>
+        {% if resolution %}
+          {% set outcomes = {'resolve':'Resolved', 'removal_approved':'Removal approved', 'removal_declined':'Removal declined'} %}
+          <div><dt>Decision</dt><dd>{{ outcomes[resolution[1]] }}</dd></div>
+          <div><dt>Recorded by</dt><dd>Staff #{{ resolution[2] }}</dd></div>
+          <div><dt>Decision time (UTC)</dt><dd>{{ resolution[4] }}</dd></div>
+        {% endif %}
+      </dl>
+      <div class="workflow-prose">{{ preview.body|truncate(280,true,'…') }}</div>
+      <a class="btn btn-primary" href="{{ url_for(detail_endpoint, key=preview.id) }}">Open issue {{ icon('arrow-right') }}</a>
+    </section>
+    {% endif %}
+  {% else %}
+  <section class="studio-panel ticket-queue-create" id="create-ticket" tabindex="-1">
+    <h2>{{ icon('plus') }} New ticket</h2>
+    {% include 'team/_ticket_create_form.html' %}
+  </section>
+  {% endif %}
+</div>
+<details class="workspace-insights">
+  <summary>{{ icon('chart') }} Ticket insights</summary>
+  <section class="studio-panel"><h2>{{ icon('grid') }} Issue categories</h2>
+    <ul class="workflow-records">{% for kind,count in categories %}<li>{{ category_labels.get(kind,kind) }} <strong>{{ count }}</strong></li>{% else %}<li>No ticket categories recorded.</li>{% endfor %}</ul>
+  </section>
+  <section class="studio-panel team-trend"><h2>{{ icon('chart') }} Resolutions · Last 30 UTC days</h2>
+    {% if days %}
+    <div class="team-trend-plot" data-team-trend hidden><svg role="img" aria-label="Recorded ticket resolutions by UTC day" viewBox="0 0 600 180"></svg></div>
+    <details class="studio-chart-data"><summary>View exact data</summary><div data-team-series="replies" class="team-table-scroll"><table class="table"><thead><tr><th scope="col">UTC day</th><th scope="col">Resolutions</th></tr></thead><tbody>{% for day,count in days %}<tr><th scope="row">{{ day }}</th><td>{{ count }}</td></tr>{% endfor %}</tbody></table></div></details>
+    {% else %}<p class="studio-data-note">No resolutions recorded in this period.</p>{% endif %}
+  </section>
+</details>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/support-trend.js',v='20261114-master') }}" defer></script>{% endblock %}

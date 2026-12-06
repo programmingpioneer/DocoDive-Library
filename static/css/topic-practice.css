@@ -1,0 +1,48 @@
+/* The shared practice engine uses the same card, type and control roles as guides. */
+.topic-practice{margin-top:var(--spacing-300);color:var(--ui-text);min-width:0}
+.topic-practice [hidden]{display:none!important}
+.topic-practice .learning-practice-intro>h2{font:var(--heading-5);margin:var(--spacing-100) 0}
+.topic-practice .learning-practice-intro>p{font:var(--body-3);color:var(--ui-muted);max-width:680px}
+.topic-practice :is(.setup-box,.challenge-card,.complete-card){padding:var(--spacing-300);border:1px solid var(--ui-line);border-radius:var(--radius-2xl);background:var(--ui-surface);margin-top:var(--spacing-300);min-width:0}
+.topic-practice fieldset{border:0;margin:0 0 var(--spacing-300);padding:0;min-width:0}
+.topic-practice legend{font:var(--title-2);float:none;width:auto;overflow-wrap:anywhere}
+.topic-practice :is(label,select,button,summary){font:var(--body-3)}
+.topic-practice .level-tabs{display:flex;flex-wrap:wrap;gap:var(--spacing-75);margin-top:var(--spacing-100)}
+.topic-practice .level-tab{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:var(--spacing-75) var(--spacing-100);border:1px solid var(--ui-line);border-radius:var(--radius-lg);font:var(--button-md);background:var(--ui-surface-alt);color:var(--ui-text)}
+.topic-practice .level-tab[aria-pressed=true]{background:var(--ui-primary);color:var(--ui-on-primary);border-color:var(--ui-primary)}
+.topic-setup-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:var(--spacing-300);margin:var(--spacing-300) 0}
+.topic-setup-grid>div{min-width:0}
+.topic-setup-grid label{display:flex;align-items:center;gap:var(--spacing-75);font:var(--body-1);margin-bottom:var(--spacing-75)}
+.topic-practice select{min-height:48px;background-color:var(--ui-surface);border:1px solid var(--ui-line);color:var(--ui-text);width:100%;min-width:0;max-width:100%;border-radius:var(--radius-lg);padding:var(--spacing-100)}
+.topic-review-toggle{display:flex;align-items:center;gap:var(--spacing-100);min-height:48px;margin:var(--spacing-100) 0}
+.topic-review-toggle>span{display:flex;gap:var(--spacing-75);align-items:center;flex-wrap:wrap}
+.topic-review-toggle>input{width:24px;height:24px;accent-color:var(--ui-primary);flex-shrink:0}
+.topic-practice [data-topic-available]{font:var(--caption-2);color:var(--ui-muted);margin:var(--spacing-100) 0 var(--spacing-300)}
+.topic-practice .btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--spacing-75);min-height:48px;white-space:normal}
+.topic-practice .session-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--spacing-200);padding:var(--spacing-200);border:1px solid var(--ui-line);border-radius:var(--radius-2xl);background:var(--ui-surface-alt);position:static;margin:var(--spacing-300) 0}
+.topic-practice .session-header>div{display:flex;gap:var(--spacing-75) var(--spacing-300);flex-wrap:wrap;align-items:center}
+.topic-practice .session-header span{color:var(--ui-muted);font:var(--caption-2)}
+.topic-practice progress{width:100%;flex-basis:100%;height:8px;accent-color:var(--ui-primary)}
+.topic-level-tag{display:inline-flex;padding:var(--spacing-50) var(--spacing-75);font:var(--caption-1);background:var(--ui-surface-alt);color:var(--ui-accent);border-radius:var(--radius-md);margin-bottom:var(--spacing-100);text-transform:capitalize}
+.topic-practice .challenge-card>h3{font:var(--heading-6);margin:0 0 var(--spacing-300)}
+.topic-practice .mcq-option{display:flex;align-items:flex-start;gap:var(--spacing-100);padding:var(--spacing-200);margin:var(--spacing-75) 0;border:1px solid var(--ui-line);border-radius:var(--radius-lg);color:var(--ui-text);background:var(--ui-surface);font:var(--body-3);cursor:pointer;min-height:48px;overflow-wrap:anywhere}
+.topic-practice .mcq-option:has(input:checked){background:var(--ui-surface-soft);border-color:var(--ui-accent)}
+.topic-practice .mcq-option input{width:24px;height:24px;flex-shrink:0;accent-color:var(--ui-primary);margin:0}
+.topic-practice .mcq-option:has(input:disabled){cursor:default}
+.topic-practice :is(.topic-hint,.topic-walkthrough){padding:var(--spacing-200);border:1px solid var(--ui-line);border-radius:var(--radius-lg);margin-top:var(--spacing-100)}
+.topic-practice summary{cursor:pointer;min-height:48px;display:flex;align-items:center;gap:var(--spacing-75);color:var(--ui-accent);font:var(--button-md)}
+.topic-practice details p{color:var(--ui-muted);font:var(--body-3);margin:var(--spacing-100) 0}
+.topic-session-actions{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--spacing-100);margin-top:var(--spacing-300)}
+.topic-feedback{padding:var(--spacing-200);border:1px solid var(--ui-line);border-radius:var(--radius-lg);font:var(--body-3);margin:var(--spacing-200) 0}
+.topic-feedback[data-correct=true]{background:var(--ui-success-soft);color:var(--ui-success);border-color:var(--ui-success)}
+.topic-feedback[data-correct=false]{background:var(--ui-warning-soft);color:var(--ui-warning);border-color:var(--ui-warning)}
+.topic-notice:empty{display:none}
+.topic-notice{font:var(--body-3);color:var(--ui-warning);background:var(--ui-warning-soft);padding:var(--spacing-200);border:1px solid var(--ui-warning);border-radius:var(--radius-lg)}
+.topic-storage-note{font:var(--caption-2);color:var(--ui-muted);margin-top:var(--spacing-200)}
+.topic-review-list{padding-left:var(--spacing-300)}
+.topic-review-list li{font:var(--body-3);margin:var(--spacing-100) 0}
+.topic-practice .complete-card>h3{font:var(--heading-5);margin:var(--spacing-100) 0}
+.topic-practice .complete-card>p{font:var(--body-3);color:var(--ui-muted)}
+.topic-practice :focus-visible{outline:3px solid var(--ui-focus);outline-offset:4px}
+@media(max-width:575.98px){.topic-setup-grid{grid-template-columns:1fr}.topic-practice :is(.setup-box,.challenge-card,.complete-card){padding:var(--spacing-200)}.topic-practice .level-tab{flex:1 1 40%;font:var(--button-sm)}.topic-session-actions{flex-direction:column;align-items:stretch}.topic-practice .session-header{padding:var(--spacing-200)}.topic-practice .session-header>.btn{width:100%}}
+@media(prefers-reduced-motion:reduce){.topic-practice *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

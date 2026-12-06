@@ -1,9 +1,109 @@
 {% extends 'admin/admin_base.html' %}
+{% block title %}Pending deletions · DocoDive Studio{% endblock %}
 {% block content %}
-<div class="studio-section-heading"><div><span class="studio-eyebrow">ACCOUNT LIFECYCLE</span><h1>Pending deletions</h1><p class="text-muted">A considered review of every verified account request.</p></div><span class="studio-policy-badge"><i class="bi bi-clock-history" aria-hidden="true"></i>15-day grace period</span></div>
-<div class="studio-stat-grid directory-metrics"><a class="studio-stat" href="{{ url_for('admin.pending_deletions',status='requested') }}"><span>Awaiting approval</span><strong>{{ stats.get('requested',0) }}</strong><i class="bi bi-inbox studio-stat-icon" aria-hidden="true"></i><small>Needs an administrator decision</small></a><a class="studio-stat" href="{{ url_for('admin.pending_deletions',status='approved') }}"><span>Approved / scheduled</span><strong>{{ stats.get('approved',0) }}</strong><i class="bi bi-clock studio-stat-icon" aria-hidden="true"></i><small>Deleted by the job after the deadline</small></a><a class="studio-stat" href="#recently-deleted"><span>Recently deleted</span><strong>{{ stats.get('deleted',0) }}</strong><i class="bi bi-archive studio-stat-icon" aria-hidden="true"></i><small>Name/email retained for 30 days</small></a><div class="studio-stat"><span>Grace period</span><strong>15 <em>days</em></strong><i class="bi bi-shield-check studio-stat-icon" aria-hidden="true"></i><small>Restore through login before the deadline</small></div></div>
-<nav class="studio-filter-panel studio-filter-tabs" aria-label="Deletion request status">{% for value,label in [('','Pending requests'),('requested','Awaiting approval'),('approved','Scheduled queue'),('restored','Restored'),('cancelled','Cancelled')] %}<a href="{{ url_for('admin.pending_deletions',status=value) }}" {% if status==value %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}<a href="#recently-deleted">Retention archive</a></nav>
-<div class="studio-records">{% for row in rows %}<article class="studio-panel deletion-request-card"><div class="studio-section-heading"><div><span class="studio-eyebrow">VERIFIED REQUEST</span><h2>{{ row[2] }}</h2><p>{{ row[3] }}</p></div><span class="studio-status {{ 'is-warning' if row[5]=='requested' else 'is-success' }}">{{ row[5] }}</span></div><div class="studio-request-reason"><span>Reason from the member</span><p class="studio-prose">{{ row[4] }}</p></div><dl class="studio-dates"><div><dt>Requested (UTC)</dt><dd>{{ row[6] }}</dd></div><div><dt>Eligible for scheduled deletion (UTC)</dt><dd>{{ row[7] }}</dd></div></dl>{% if row[5] in ['requested','approved'] %}<div class="studio-actions">{% if row[5]=='requested' %}<form class="studio-json" method="post" action="{{ url_for('admin.decide_deletion',request_id=row[0],action='approve') }}" data-confirm="Approve this request? The server will permanently delete the account after its 15-day deadline."><input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}"><button class="btn btn-danger"><i class="bi bi-check2" aria-hidden="true"></i>Approve deletion</button></form>{% endif %}<form class="studio-json" method="post" action="{{ url_for('admin.decide_deletion',request_id=row[0],action='cancel') }}" data-confirm="Cancel this deletion request and allow the user to sign in again?"><input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}"><button class="btn btn-outline-secondary">Cancel request</button></form></div>{% endif %}</article>{% else %}<div class="studio-empty studio-lifecycle-empty"><span class="studio-empty-symbol"><i class="bi bi-envelope-check" aria-hidden="true"></i></span><h2>No {{ 'pending requests' if not status else status ~ ' requests' }}</h2><p>Verified requests will appear here when they match this view.</p><span class="studio-inline-note">Approval is always required before scheduled deletion.</span></div>{% endfor %}</div>{% include 'admin/_pagination.html' %}
-<section class="studio-panel p-0" id="recently-deleted"><div class="studio-panel-heading"><div><h2>Recently deleted accounts</h2></div><span class="studio-count-badge">30-day retention</span></div><p class="studio-panel-description">Latest 30 records. Identifying information is removed after 30 days.</p><div class="table-responsive"><table class="table"><thead><tr><th>Name</th><th>Email</th><th>Deleted at (UTC)</th></tr></thead><tbody>{% for row in recent %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="3"><div class="studio-empty border-0"><i class="bi bi-archive" aria-hidden="true"></i><h2>No retained deletion records</h2><p>Completed deletions appear here during their retention window.</p></div></td></tr>{% endfor %}</tbody></table></div></section>
-<div class="studio-explainer-grid"><article><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i><div><h3>A way back</h3><p>Members can restore their account by signing in before the 15-day deadline.</p></div></article><article><i class="bi bi-person-check" aria-hidden="true"></i><div><h3>Approval comes first</h3><p>An elapsed request stays pending until an administrator approves or cancels it.</p></div></article><article><i class="bi bi-calendar2-check" aria-hidden="true"></i><div><h3>Limited retention</h3><p>Recently Deleted keeps the member's name/email for 30 days after deletion.</p></div></article></div>
+{% set views = views|default({'':'Pending requests','requested':'Awaiting approval','approved':'Scheduled queue','restored':'Restored','cancelled':'Cancelled','deleted':'Retention archive'}) %}
+{% set selected = selected|default(none) %}
+{% set q = q|default('') %}
+{% set sort = sort|default('newest') %}
+{% set pending = stats.get('requested',0)+stats.get('approved',0) %}
+{% set labels = {'requested':'Awaiting approval','approved':'Approved','restored':'Restored','cancelled':'Cancelled','deleted':'Deleted'} %}
+{% set section_name = views.get(status, 'Pending requests') %}
+<header class="studio-section-heading ticket-heading">
+  <div><h1>{{ icon('user-minus') }} Pending deletions</h1><p>Review account deletion requests, recorded decisions and the retention archive.</p></div>
+  <span class="studio-status">{{ icon('clock') }} {{ grace_days|default(15) }}-day grace period</span>
+</header>
+{% set workspace_metrics=[('Pending requests',pending,'inbox','blue'),('Awaiting approval',stats.get('requested',0),'clock','gold'),('Scheduled',stats.get('approved',0),'calendar','purple'),('Restored',stats.get('restored',0),'check','teal'),('Cancelled',stats.get('cancelled',0),'x','purple'),('In archive',stats.get('deleted',0),'file','blue')] %}
+{% include 'admin/_metric_strip.html' %}
+<section class="studio-panel deletion-filters" aria-labelledby="deletion-filter">
+  <h2 id="deletion-filter">{{ icon('filter') }} Find a request</h2>
+  <nav class="ticket-status-nav" aria-label="Deletion request status">
+    {% for value,label in views.items() %}
+    <a class="btn btn-secondary" href="{{ filter_url(status=value,request=none) }}"{% if status==value %} aria-current="page"{% endif %}>{{ label }} <span class="catalogue-tab-count">{{ stats.get(value,0) if value else pending }}</span></a>
+    {% endfor %}
+  </nav>
+  <form method="get" class="studio-toolbar" action="{{ url_for('admin.pending_deletions') }}#deletion-requests-heading">
+    <input type="hidden" name="status" value="{{ status }}">
+    <div class="studio-field studio-field--search"><label for="deletion-search">Search requests</label><input class="form-control" id="deletion-search" type="search" name="q" maxlength="100" value="{{ q }}" placeholder="Name, email or request ID"></div>
+    <div class="studio-field"><label for="deletion-sort">Sort by</label><select class="form-select" id="deletion-sort" name="sort">{% for value,label in [('newest','Newest request'),('oldest','Oldest request'),('deadline','Earliest deadline')] %}<option value="{{ value }}"{% if sort==value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <button type="submit" class="btn btn-primary">{{ icon('search') }} Apply filters</button>
+    {% if q or sort!='newest' %}<a class="btn btn-secondary" href="{{ url_for('admin.pending_deletions',status=status) }}#deletion-requests-heading">Clear filters</a>{% endif %}
+  </form>
+</section>
+
+<div class="deletion-management{% if selected %} deletion-management--selected{% endif %}">
+  <section class="studio-panel deletion-directory" aria-labelledby="deletion-requests-heading">
+    <div class="studio-panel-heading">
+      <div><h2 id="deletion-requests-heading" tabindex="-1">{{ icon('inbox') }} {{ section_name }}</h2>
+      <p>{{ total }} matching {{ 'request' if total==1 else 'requests' }}. Dates are shown in UTC.</p></div>
+    </div>
+    {% if status=='deleted' %}<p class="studio-data-note">The archive shows records still within the {{ retention_days|default(30) }}-day retention window.</p>{% endif %}
+    <ul class="workflow-records deletion-directory-list">
+      {% for row in rows %}
+      <li{% if selected and selected.id==row.id %} class="ticket-queue-selected"{% endif %}>
+        <div>
+          <a href="{{ filter_url(request=row.id,page=page) }}#deletion-detail"{% if selected and selected.id==row.id %} aria-current="true"{% endif %}>{{ row.name }}</a>
+          <small>{{ row.email }}</small>
+          <small>{{ 'Deleted' if row.deleted_at else 'Requested' }} {{ row.deleted_at or row.requested_at }} UTC</small>
+        </div>
+        <span class="studio-status{% if row.status=='restored' %} studio-status--success{% endif %}">{{ labels[row.status] }}</span>
+      </li>
+      {% else %}
+      <li class="moderation-empty"><strong>{{ 'No requests match these filters.' if q else 'No requests in this view.' }}</strong></li>
+      {% endfor %}
+    </ul>
+    {% include 'admin/_pagination.html' %}
+  </section>
+  {% if selected %}
+  <section class="studio-panel deletion-detail" aria-labelledby="deletion-detail">
+    <div class="studio-panel-heading">
+      <h2 id="deletion-detail" tabindex="-1">{{ icon('info') }} Request detail</h2>
+      <a class="btn btn-secondary" href="{{ filter_url(request=none,page=page) }}#deletion-requests-heading">Back to requests</a>
+    </div>
+    <h3>{{ selected.name }}</h3>
+    <p class="studio-data-note">{{ selected.email }}</p>
+    <dl class="studio-detail-list">
+      <div><dt>Status</dt><dd>{{ labels[selected.status] }}</dd></div>
+      <div><dt>Request ID</dt><dd>{{ selected.id }}</dd></div>
+      <div><dt>Requested (UTC)</dt><dd>{{ selected.requested_at }}</dd></div>
+      {% if selected.status in ('requested','approved') %}
+      <div><dt>Restoration deadline (UTC)</dt><dd>{{ selected.deadline }}</dd></div>
+      {% endif %}
+      {% if selected.deleted_at %}
+      <div><dt>Deletion recorded (UTC)</dt><dd>{{ selected.deleted_at }}</dd></div>
+      <div><dt>Archive expires (UTC)</dt><dd>{{ selected.retention_until }}</dd></div>
+      {% endif %}
+    </dl>
+    {% if selected.reason %}<h3>Reason from the member</h3><p class="workflow-prose">{{ selected.reason }}</p>{% endif %}
+    {% if selected.status in ('requested','approved') %}
+    <h3>Decision</h3>
+    <p class="studio-data-note">{{ 'Approval is required before maintenance can delete the account after the deadline.' if selected.status=='requested' else 'The approved request is eligible for deletion after the deadline. Maintenance processes eligible requests.' }} {% if now is defined and now < selected.deadline %}The member can restore access by signing in before the deadline.{% else %}The sign-in restoration window has ended.{% endif %}</p>
+    <div class="deletion-decisions">
+      {% for action,label,question,style in [('approve','Approve deletion','Approve this request for scheduled deletion after its deadline?','danger'),('cancel','Cancel request','Cancel the deletion request and allow the member to sign in again?','secondary')] if action!='approve' or selected.status=='requested' and not protected_target %}
+      <form class="studio-json" method="post" action="{{ url_for('admin.decide_deletion',request_id=selected.id,action=action) }}" data-confirm="{{ question }}">
+        {% include 'team/_workflow_csrf.html' %}
+        <input type="hidden" name="expected" value="{{ selected.status }}">
+        <p class="approval-form-error" data-studio-form-error role="alert" tabindex="-1" hidden></p>
+        <button class="btn btn-{{ style }}" type="submit">{{ label }}</button>
+      </form>
+      {% endfor %}
+      {% if protected_target %}<p class="studio-data-note">Active workspace access must be removed before approval.</p>{% endif %}
+    </div>
+    {% endif %}
+    <h3>Recorded history</h3>
+    <ol class="workflow-history">
+      <li><strong>Request recorded</strong><small>{{ selected.requested_at }} UTC</small></li>
+      {% set actions = {'approve':'Approved','cancel':'Cancelled','restore':'Restored by member','recorded decision':'Staff decision'} %}
+      {% for action,actor,stamp in decisions %}
+      <li><strong>{{ actions.get(action, action|capitalize) }}</strong><small>{{ stamp }} UTC{% if actor %} · Staff #{{ actor }}{% endif %}</small></li>
+      {% endfor %}
+      {% if selected.deleted_at %}<li><strong>Deletion recorded by maintenance</strong><small>{{ selected.deleted_at }} UTC</small></li>{% endif %}
+    </ol>
+  </section>
+  {% endif %}
+</div>
+
+<details class="workspace-insights">
+<summary>{{ icon('chart') }} Deletion activity</summary>
+{% set studio_chart_scope='deletions' %}{% include 'admin/_page_chart.html' %}
+</details>
 {% endblock %}

@@ -78,6 +78,7 @@ class LearningExperienceTests(unittest.TestCase):
         env = Environment(loader=ChoiceLoader([
             DictLoader({'user/base.html': '{% block content %}{% endblock %}'}),
             FileSystemLoader(ROOT / 'templates')]), autoescape=True)
+        env.globals['url_for'] = lambda endpoint, filename: f'/{endpoint}/{filename}'
         books = [dict(id=number, title='Synthetic book ' + str(number), slug='book-' + str(number),
                       author='Sample author', image_url=None, level='Python', avg_rating=0,
                       download_count=0, view_count=0) for number in (11, 22, 33)]
@@ -86,6 +87,7 @@ class LearningExperienceTests(unittest.TestCase):
             total_downloads=0, all_categories=[], category_modules=learning_content.GENERIC_MODULES,
             books=books, total_pages=1, page=1,
             request=SimpleNamespace(host_url='https://example.test/',
+                                    args={},
                                     base_url='https://example.test/learn/python'))
         buttons = [attrs for tag, attrs in Page(html).tags if tag == 'button'
                    and 'shared-preview-trigger' in attrs.get('class', '').split()]
@@ -136,6 +138,31 @@ class LearningExperienceTests(unittest.TestCase):
                 self.assertIn(lesson['docs_url'], links)
             self.assertIn('projects-section', html)
             self.assertIn('data-learning-page', html)
+
+    def test_python_guides_render_shared_controls_with_authored_details(self):
+        for module, lessons in [('beginner', learning_content.PYTHON_BEGINNER_LESSONS),
+                                ('intermediate', learning_content.PYTHON_INTERMEDIATE_LESSONS),
+                                ('advanced', learning_content.PYTHON_ADVANCED_LESSONS)]:
+            with self.subTest(module=module):
+                html = render_module('python', module)
+                tags = Page(html).tags
+                self.assertEqual([attrs['data-lesson'] for _, attrs in tags if 'data-lesson' in attrs],
+                                 [str(lesson['id']) for lesson in lessons])
+                self.assertEqual(sum('data-copy-code' in attrs for _, attrs in tags), len(lessons) * 2 + 3)
+                self.assertEqual(sum(tag == 'details' for tag, _ in tags), len(lessons) * 2)
+                self.assertIn('What you\'ll learn', html)
+                self.assertIn('Try it yourself', html)
+                progress = next(attrs for tag, attrs in tags if tag == 'progress')
+                self.assertEqual(progress['max'], str(len(lessons)))
+                self.assertIn(f'data-python-course="{module}"', html)
+                self.assertNotIn('onclick="copyCode', html)
+
+    def test_python_practice_reuses_copy_markup_and_displays_starter_code(self):
+        html = render_module('python', 'practice')
+        self.assertIn('id="practice-code-template"', html)
+        self.assertIn('data-copy-code', html)
+        self.assertIn('q.starter_code', html)
+        self.assertIn('doco_topic_stats', html)
 
 
 if __name__ == '__main__':

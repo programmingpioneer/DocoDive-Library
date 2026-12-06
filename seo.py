@@ -8,8 +8,10 @@ from flask import Response, abort, request, url_for
 PUBLIC_ENDPOINTS = {
     "home",
     "all_books",
+    "book_categories",
     "book_detail",
     "learning_hub",
+    "learning_directory",
     "category_module",
     "python_practice",
     "reviews_page",
@@ -40,8 +42,10 @@ def register_seo(app, services):
 
     def canonical_url():
         args = {}
-        for key in ("page", "category"):
+        for key in ("page", "category", "collection"):
             value = request.args.get(key)
+            if key == "collection" and (request.endpoint != "all_books" or value != "new"):
+                continue
             if key == "page":
                 value = request.args.get(key, 1, type=int)
                 if value <= 1:
@@ -53,7 +57,7 @@ def register_seo(app, services):
     def indexable():
         return request.endpoint in PUBLIC_ENDPOINTS and not any(
             request.args.get(key)
-            for key in ("q", "search_query", "author", "sort", "offset")
+            for key in ("q", "search_query", "author", "language", "min_rating", "sort", "offset")
         )
 
     @app.context_processor
@@ -67,6 +71,9 @@ def register_seo(app, services):
 
     @app.after_request
     def indexing_headers(response):
+        if request.blueprint in ("community_staff", "assessment"):
+            response.headers["X-Robots-Tag"] = "noindex, nofollow"
+            return response
         if response.status_code >= 400 or (
             request.endpoint != "static"
             and not indexable()

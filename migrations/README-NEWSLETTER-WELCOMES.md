@@ -7,7 +7,7 @@ Apply `20261106_newsletter_welcomes.sql` manually to the reviewed target databas
 Use the deployment's established backup and database authentication process. For a saved MySQL connection, after replacing both connection and database names with the reviewed target:
 
 ```powershell
-Get-Content -Raw -LiteralPath 'D:\MY PROJECTS\PioneerDocoDive\migrations\20261106_newsletter_welcomes.sql' | mysql --login-path=YOUR_SAVED_CONNECTION --database=YOUR_DATABASE --default-character-set=utf8mb4
+Get-Content -Raw -LiteralPath 'D:\MY PROJECTS\PioneerDocoDive\migrations\20261106_newsletter_welcomes.sql' | mysql --login-path=YOUR_SAVED_CONNECTION --database=YOUR_DATABASE --ssl-mode=VERIFY_IDENTITY --ssl-ca=YOUR_TRUSTED_CA --default-character-set=utf8mb4
 ```
 
 Keep `PUBLIC_SITE_URL` set to the public HTTPS site origin so email links use the intended public library, Python Learning Hub, contact and privacy pages. If it is empty, the renderer uses the repository README's existing production address, `https://docodive-library.onrender.com`. It never uses an incoming Host header. Configuration rejects credentials, query strings, fragments, paths and control characters; HTTP is accepted only for an explicitly configured loopback preview. Invalid configuration fails before contacting the provider. The existing Brevo sender configuration and transactional sending permission are also required. The code does not create campaigns, change provider contact lists or add a mail queue.

@@ -55,6 +55,9 @@ class DB:
         schema = re.sub(r",?\s*INDEX\s+\w+\s*\([^)]*\)", "", schema)
         schema = schema.replace(" ENGINE=InnoDB", "")
         self.raw.executescript(schema)
+        support_schema = (ROOT / "migrations/20261114_support_operations.sql").read_text(encoding="utf-8-sig")
+        support_schema = re.sub(r",?\s*INDEX\s+\w+\s*\([^)]*\)", "", support_schema)
+        self.raw.executescript(support_schema.replace(" ENGINE=InnoDB", ""))
         self.raw.executescript(
             """CREATE TABLE users(id INTEGER PRIMARY KEY,username TEXT,email TEXT,first_name TEXT,last_name TEXT,created_at DATETIME,password TEXT,verified INTEGER);
         CREATE TABLE documents(id INTEGER PRIMARY KEY,uploaded_by INTEGER);
@@ -62,7 +65,7 @@ class DB:
         CREATE TABLE feedback_replies(id INTEGER PRIMARY KEY,user_id INTEGER,feedback_id INTEGER);
         CREATE TABLE feedback_likes(user_id INTEGER,feedback_id INTEGER);
         CREATE TABLE reply_likes(user_id INTEGER,reply_id INTEGER);
-        CREATE TABLE reviews(id INTEGER PRIMARY KEY,user_id INTEGER,book_id INTEGER);
+        CREATE TABLE reviews(id INTEGER PRIMARY KEY,user_id INTEGER,book_id INTEGER,like_count INTEGER DEFAULT 0);
         CREATE TABLE review_likes(user_id INTEGER,review_id INTEGER);
         CREATE TABLE book_comments(id INTEGER PRIMARY KEY,user_id INTEGER,parent_id INTEGER,book_id INTEGER);"""
         )
@@ -128,6 +131,21 @@ class AccountTests(unittest.TestCase):
             self.store.query("SELECT COUNT(*) FROM lifecycle_mail", one=True)[0], 1
         )
 
+    def test_security_and_lifecycle_messages_share_branding_without_changing_code_expiry(self):
+        for purpose,title in [('admin_login','Admin Studio sign-in code'),
+                              ('team_login','DocoDive team sign-in code'),
+                              ('delete_account','Confirm your account deletion request')]:
+            # Each issue uses a separate user so the existing cooldown stays active.
+            uid={'admin_login':11,'team_login':12,'delete_account':13}[purpose]
+            self.auth.issue(uid,purpose,'binding',f'{uid}@example.test',f'fixture-{uid}')
+            subject,recipient,text,html=self.sent[-1]
+            self.assertEqual(subject,title)
+            self.assertIn('data-docodive-email="v1"',html)
+            self.assertIn('5 minutes',text)
+            self.assertIn('Never share',text)
+        self.life.welcome(1)
+        self.assertIn('data-docodive-email="v1"',self.sent[-1][3])
+
     def test_score_snapshot_keeps_first_daily_value(self):
         self.db.raw.execute("ALTER TABLE user_points ADD COLUMN points INTEGER")
         self.db.raw.execute("INSERT INTO user_points VALUES (1,NULL,10)")
@@ -151,9 +169,9 @@ class AccountTests(unittest.TestCase):
 
         app = Flask(__name__)
         app.config.update(TESTING=True, SECRET_KEY="isolated-test")
-        with patch("admin.security.has_role", lambda uid: False):
+        with patch("admin.security.protected_account", lambda uid: False):
             register_accounts(
-                app, dict(mysql=self.db, send_email_notification=self.send)
+                app, dict(mysql=self.db, send_email_notification=self.send,is_official_user=lambda uid:False)
             )
 
         @app.get("/download")
@@ -275,6 +293,102 @@ class AccountTests(unittest.TestCase):
         token = self.auth.new_session(1, self.auth.digest("changed"))
         self.now += timedelta(hours=8)
         self.assertFalse(self.auth.valid_session(token, 1))
+
+    def test_approval_retry_preserves_original_actor_and_cancellation_is_a_separate_event(self):
+        rid = self.life.request_deletion(1, "I no longer need this account.")
+        self.assertTrue(self.life.decide(rid, 11, True, expected="requested"))
+        when = self.now
+        self.now += timedelta(hours=1)
+        self.assertFalse(self.life.decide(rid, 12, True, expected="requested"))
+        with self.assertRaises(AuthError) as stale:
+            self.life.decide(rid, 12, False, expected="requested")
+        self.assertEqual(stale.exception.status, 409)
+        self.assertTrue(self.life.decide(rid, 12, False, expected="approved"))
+        self.assertFalse(self.life.decide(rid, 12, False, expected="approved"))
+        self.assertEqual(self.store.query("SELECT status,approved_by,approved_at FROM account_deletions", one=True),
+                         ("cancelled",11,when))
+        events = self.store.query("SELECT action,actor_id FROM support_workflow_events ORDER BY created_at")
+        self.assertEqual(events,[("approve",11),("cancel",12)])
+        self.assertEqual(self.store.query("SELECT COUNT(*) FROM lifecycle_mail WHERE event_key=%s", ("cancelled:"+rid,),one=True),(1,))
+
+    def test_deletion_audit_failure_rolls_back_decision_and_retries_once(self):
+        from unittest.mock import patch
+        rid = self.life.request_deletion(1, "I no longer need this account.")
+        execute = Cursor.execute
+        def fail_audit(cur, sql, args=()):
+            if sql.startswith("INSERT INTO support_workflow_events"):
+                raise sqlite3.OperationalError("test audit unavailable")
+            return execute(cur, sql, args)
+        with patch.object(Cursor,"execute",fail_audit), self.assertRaises(sqlite3.OperationalError):
+            self.life.decide(rid, 11, True)
+        self.assertEqual(self.store.query("SELECT status,approved_by FROM account_deletions",one=True),("requested",None))
+        self.assertTrue(self.life.decide(rid, 11, True))
+        self.assertEqual(self.store.query("SELECT action FROM support_workflow_events"),[("approve",)])
+
+    def test_verified_deletion_request_rolls_back_code_and_revocation_when_mail_cannot_queue(self):
+        from unittest.mock import patch
+        challenge = self.auth.issue(1, "account_delete", "binding", "reader@example.test", "test-ip")
+        code = re.search(r"\b[0-9]{6}\b", self.sent[-1][2]).group()
+
+        def submit(cur, uid):
+            self.life.request_deletion(uid, "This is a disposable account.", cursor=cur)
+
+        with patch.object(self.life, "enqueue", side_effect=sqlite3.OperationalError("fixture outbox failure")):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.auth.verify(challenge, "account_delete", "binding", code, on_verified=submit)
+        self.assertIsNone(self.store.query("SELECT consumed_at FROM security_otp WHERE challenge_id=%s", (challenge,), one=True)[0])
+        self.assertEqual(self.store.query("SELECT COUNT(*) FROM account_deletions", one=True), (0,))
+        self.assertTrue(self.life.active_session(1, 0))
+        self.auth.verify(challenge, "account_delete", "binding", code, on_verified=submit)
+        with self.assertRaises(AuthError):
+            self.auth.verify(challenge, "account_delete", "binding", code, on_verified=submit)
+        self.assertFalse(self.life.active_session(1, 0))
+        self.assertEqual(self.store.query("SELECT COUNT(*) FROM account_deletions", one=True), (1,))
+
+    def test_competing_deletion_decisions_require_the_state_read_by_the_reviewer(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import closing
+        from copy import copy
+        from tempfile import TemporaryDirectory
+        from threading import Barrier
+
+        rid = self.life.request_deletion(1, "The competing decision fixture.")
+        start = Barrier(2, timeout=10)
+
+        def decide(entry):
+            actor, approves = entry
+            with closing(sqlite3.connect(path, timeout=10, isolation_level=None, detect_types=sqlite3.PARSE_DECLTYPES)) as raw:
+                db = copy(self.db)
+                db.raw, db.connection = raw, db
+                life = copy(self.life)
+                life.store = Store(db)
+                start.wait()
+                try:
+                    return 200 if life.decide(rid, actor, approves, expected="requested") else 409
+                except AuthError as error:
+                    return error.status
+
+        with TemporaryDirectory() as folder:
+            path = str(pathlib.Path(folder) / "lifecycle.sqlite")
+            with closing(sqlite3.connect(path)) as db:
+                self.db.raw.backup(db)
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    results = list(pool.map(decide, ((11, True), (12, False))))
+                self.assertCountEqual(results, [200, 409])
+                self.assertEqual(db.execute("SELECT action,actor_id FROM support_workflow_events").fetchall(),
+                                 [("approve",11)] if results[0] == 200 else [("cancel",12)])
+
+    def test_expired_receipt_is_inaccessible_before_maintenance_runs(self):
+        rid = self.life.request_deletion(1, "Disposable retention test.")
+        self.life.decide(rid, 11, True)
+        self.now += timedelta(days=15)
+        self.assertEqual(self.life.delete_due(), 1)
+        self.assertEqual(self.life.deletion_receipt(rid)[0], "deleted")
+        self.now += timedelta(days=30)
+        self.assertIsNone(self.life.deletion_receipt(rid))
+        self.assertEqual(self.store.query("SELECT COUNT(*) FROM account_deletions",one=True), (1,))
+        self.life.purge()
+        self.assertEqual(self.store.query("SELECT COUNT(*) FROM support_workflow_events",one=True), (0,))
 
     def test_deletion_requires_approval_and_exact_15_day_grace(self):
         rid = self.life.request_deletion(1, "I no longer need this account.")

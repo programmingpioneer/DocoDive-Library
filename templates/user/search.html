@@ -1,0 +1,162 @@
+{% extends 'user/base.html' %}
+{% from 'user/_icons.html' import icon %}
+{% block title %}Search DocoDive{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/library-search.css', v='20261128-u07-contrast') }}">{% endblock %}
+
+{% macro result_badge(glyph, label) -%}
+<span class="search-result-badge">{{ icon(glyph) }} {{ label }}</span>
+{%- endmacro %}
+{% macro highlighted(text) -%}
+{%- for segment in text|search_segments(q) -%}
+  {%- if loop.index is even -%}<mark>{{ segment }}</mark>{%- else -%}{{ segment }}{%- endif -%}
+{%- endfor -%}
+{%- endmacro %}
+{% macro search_url(result_type, number=None, term=q) -%}
+{{ url_for('public_search', q=term or none, type=result_type if result_type != 'all' else none, category=book_category or none, language=book_language or none, sort=book_sort if book_sort != 'latest' else none, page=number if number and number != 1 else none) }}
+{%- endmacro %}
+
+{% block content %}
+{% set total = result_counts.values()|sum %}
+{% set shown = books|length + subjects|length + suggestions|length %}
+{% set sorts = [('latest','Newest'),('rating','Highest rated'),('downloads','Most downloaded'),('views','Most viewed')] %}
+{% set sorts_by_key = dict(sorts) %}
+{% set has_filters = book_category or book_language or book_sort != 'latest' %}
+{% set show_book_filters = q and domain in ('all','books') and (categories or has_filters) %}
+<section class="global-search">
+  <header class="search-masthead">
+    <div class="site-width search-masthead-grid">
+      <div>
+        <span class="search-masthead-label">{{ icon('search') }} Search DocoDive</span>
+        <div class="search-masthead-heading">
+          <a class="search-back-link" href="{{ url_for('all_books') }}" aria-label="Back to the library" title="Back to the library">{{ icon('arrow-left') }}</a>
+          <h1><span class="search-heading-wide">Find books, learning hubs, and <em>discussions.</em></span><span class="search-heading-compact">Search</span></h1>
+        </div>
+        <p>Search by title, author, subject or community idea.</p>
+        <form action="/search" method="get" role="search" aria-label="Search DocoDive" class="search-query-bar library-native-form">
+          {{ icon('search') }}
+          <label class="visually-hidden" for="public-search-query">Search books, learning hubs and ideas</label>
+          <input id="public-search-query" name="q" type="search" maxlength="200" value="{{ q }}" placeholder="Search books, subjects or ideas…">
+          {% if domain != 'all' %}<input type="hidden" name="type" value="{{ domain }}">{% endif %}
+          {% if book_category %}<input type="hidden" name="category" value="{{ book_category }}">{% endif %}
+          {% if book_language %}<input type="hidden" name="language" value="{{ book_language }}">{% endif %}
+          {% if book_sort != 'latest' %}<input type="hidden" name="sort" value="{{ book_sort }}">{% endif %}
+          {% if q %}<a href="{{ search_url(domain, term='') }}" class="search-clear-link" aria-label="Clear search" title="Clear search">{{ icon('close') }}</a>{% endif %}
+          <button type="submit" class="search-submit">Search</button>
+        </form>
+      </div>
+      <picture class="search-hero-art" aria-hidden="true">
+        <source media="(min-width: 768px)" srcset="{{ url_for('static', filename='images/docodive-library-books.webp') }}">
+        <img width="705" height="541" alt="">
+      </picture>
+    </div>
+  </header>
+
+  <div class="site-width search-results-layout">
+    <nav class="search-result-tabs" aria-label="Search results types">
+      {% for value, label, short, glyph in [('all','All results','All','grid'),('books','Books','Books','book'),('learning','Learning Hubs','Hubs','graduation'),('community','Community','Community','users')] %}
+        {% set count = (total if domain == 'all' else none) if value == 'all' else result_counts.get(value) %}
+        <a href="{{ search_url(value) }}" aria-label="{{ label }}{% if q and count is not none %}, {{ count }} {{ 'result' if count == 1 else 'results' }}{% endif %}"{% if value == domain %} aria-current="page"{% endif %}>{{ icon(glyph) }}
+          <span class="search-tab-wide">{{ label }}</span><span class="search-tab-short">{{ short }}</span>{% if q and count is not none %}<small>({{ count }})</small>{% endif %}
+        </a>
+      {% endfor %}
+    </nav>
+
+    <aside class="search-results-sidebar" aria-label="Search tools">
+      <section class="search-tool-panel" id="recent-searches" data-query="{{ q }}" data-result-type="{{ domain }}" aria-labelledby="recent-search-title"{% if not q %} hidden{% endif %}>
+        <div class="search-tool-heading"><h2 id="recent-search-title">{{ icon('clock') }} Recent searches</h2><button type="button" data-clear-searches hidden>Clear history</button></div>
+        <nav aria-label="Recent searches" data-recent-search-links>{% if q %}<a href="{{ search_url(domain) }}">{{ icon('search') }} <span>{{ q }}</span></a>{% endif %}</nav>
+        <template data-recent-search-template><a>{{ icon('search') }} <span></span></a></template>
+      </section>
+      <section class="search-tool-panel search-topic-panel" aria-labelledby="suggested-searches-title">
+        <h2 id="suggested-searches-title">{{ icon('flame') }} Suggested topics</h2>
+        <nav aria-label="Suggested searches">{% for topic in ['Python','JavaScript','Web Development','Data Science','Machine Learning'] %}<a href="{{ search_url(domain, term=topic) }}">{{ topic }}</a>{% endfor %}</nav>
+      </section>
+    {% if show_book_filters %}
+    <details class="search-tool-panel search-refinements" data-compact-disclosure>
+      <summary>{{ icon('sliders') }} <span><span class="search-filter-wide">Refine book results</span><span class="search-filter-compact">Filters</span>{% if has_filters %}<span class="search-active-dot" aria-hidden="true"></span><span class="visually-hidden"> active</span>{% endif %}</span><small class="search-sort-caption">Sort: {{ sorts_by_key[book_sort] }}</small>{{ icon('chevron-down') }}</summary>
+      <form action="/search" method="get" class="library-native-form">
+        <input type="hidden" name="q" value="{{ q }}">
+        {% if domain != 'all' %}<input type="hidden" name="type" value="{{ domain }}">{% endif %}
+        <div class="search-refinement-field"><label for="search-book-category">Category</label><select class="form-select" id="search-book-category" name="category"><option value="">All categories</option>{% for category in categories %}<option value="{{ category.slug }}"{% if category.slug == book_category %} selected{% endif %}>{{ category.level }}</option>{% endfor %}</select></div>
+        {% if languages or book_language %}
+        <div class="search-refinement-field"><label for="search-book-language">Language</label><select class="form-select" id="search-book-language" name="language"><option value="">All languages</option>{% for language in languages %}<option value="{{ language }}"{% if language == book_language %} selected{% endif %}>{{ language }}</option>{% endfor %}{% if book_language and book_language not in languages %}<option value="{{ book_language }}" selected>{{ book_language }}</option>{% endif %}</select></div>
+        {% endif %}
+        <div class="search-refinement-field"><label for="search-book-sort">Sort books</label><select class="form-select" id="search-book-sort" name="sort">{% for value,label in sorts %}<option value="{{ value }}"{% if value == book_sort %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+        <div class="search-refinement-actions"><button type="submit" class="search-submit">Apply filters</button>{% if has_filters %}<a href="{{ url_for('public_search', q=q, type=domain if domain != 'all' else none) }}">Reset filters</a>{% endif %}</div>
+      </form>
+    </details>
+    {% endif %}
+    </aside>
+
+    <section class="search-results-main" aria-labelledby="search-results-label">
+      {% if q %}
+      <div class="search-results-title"><h2 id="search-results-label">Results for “{{ q }}”</h2><p>{{ '{:,}'.format(total) }} {{ 'result' if total == 1 else 'results' }}</p></div>
+      {% if books %}
+      <section class="search-result-group" aria-labelledby="public-search-books">
+        <header><h3 id="public-search-books">Books</h3>{% if domain == 'all' and result_counts['books'] > books|length %}<a href="{{ search_url('books') }}">See all books {{ icon('arrow-right') }}</a>{% endif %}</header>
+        <ul role="list">
+        {% for id, title, author, slug, category, cover, description, rating, reviews, downloads in books %}
+          <li class="search-result-row search-book-row">
+            <span class="search-result-icon">{% if cover and cover != 'None' %}<img src="{{ cover }}" width="60" height="78" alt="" loading="{{ 'eager' if loop.first else 'lazy' }}" decoding="async" data-image-kind="book">{% else %}{{ icon('book') }}{% endif %}</span>
+            <span class="search-result-copy">
+              <strong>{{ highlighted(title or 'Untitled book') }}</strong>
+              {% if description %}<small>{{ highlighted(description|striptags|truncate(155)) }}</small>{% endif %}
+            </span>
+            {{ result_badge('book','Book') }}
+            <span class="search-result-meta">
+              <span>{{ icon('user') }} {{ highlighted(author or 'Unknown author') }} · {{ category }}</span>
+              {% if rating %}<span class="search-rating">{{ icon('star-filled') }} {{ rating }} <span class="visually-hidden">out of 5,</span> ({{ reviews }} {{ 'rating' if reviews == 1 else 'ratings' }})</span>{% endif %}
+              <span>{{ icon('download') }} {{ downloads }} {{ 'download' if downloads == 1 else 'downloads' }}</span>
+            </span>
+            <div class="search-result-actions">
+              <button class="shared-preview-trigger search-result-action" type="button" data-book-id="{{ id }}" aria-label="Preview {{ title or 'book' }}">{{ icon('eye') }} Preview</button>
+              <a class="search-result-action" href="{{ url_for('book_detail', slug=slug or id, book_id=id) }}" aria-label="Details for {{ title or 'book' }}">Details {{ icon('arrow-right') }}</a>
+            </div>
+          </li>
+        {% endfor %}
+        </ul>
+      </section>
+      {% endif %}
+      {% if subjects %}
+      <section class="search-result-group" aria-labelledby="public-search-learning">
+        <header><h3 id="public-search-learning">Learning Hubs</h3>{% if domain == 'all' and result_counts['learning'] > subjects|length %}<a href="{{ search_url('learning') }}">See all hubs {{ icon('arrow-right') }}</a>{% endif %}</header>
+        <ul role="list">{% for slug, title in subjects %}
+          <li><a class="search-result-row" href="{{ url_for('learning_hub', category_slug=slug) }}">
+            <span class="search-result-icon search-learning-icon">{{ icon('graduation') }}</span><span class="search-result-copy"><strong>{{ highlighted(title) }}</strong><small>Browse learning paths and books.</small></span>
+            {{ result_badge('graduation','Learning Hub') }}<span class="search-result-meta">{{ icon('arrow-right') }}</span>
+          </a></li>
+        {% endfor %}</ul>
+      </section>
+      {% endif %}
+      {% if suggestions %}
+      <section class="search-result-group" aria-labelledby="public-search-community">
+        <header><h3 id="public-search-community">Community suggestions</h3>{% if domain == 'all' and result_counts['community'] > suggestions|length %}<a href="{{ search_url('community') }}">See all suggestions {{ icon('arrow-right') }}</a>{% endif %}</header>
+        <ul role="list">{% for id, subject, support, message in suggestions %}
+          {% set feedback_page = (result_offset + loop.index0) // 30 + 1 %}
+          <li><a class="search-result-row" href="{{ url_for('user_feedback', q=q, page=feedback_page if feedback_page > 1 else none, _anchor='suggestion-' ~ id) }}">
+            <span class="search-result-icon">{{ icon('message') }}</span><span class="search-result-copy"><strong>{{ highlighted(subject) }}</strong>{% if message %}<small>{{ highlighted(message|striptags|truncate(155)) }}</small>{% endif %}</span>
+            {{ result_badge('users','Community') }}<span class="search-result-meta">{{ icon('heart') }} {{ support }} reader {{ 'vote' if support == 1 else 'votes' }}</span>
+          </a></li>
+        {% endfor %}</ul>
+      </section>
+      {% endif %}
+
+      {% if not total %}
+      <div class="search-empty" role="status"><h3>No results found</h3><p>Try another search term{% if show_book_filters %} or reset the book filters{% endif %}.</p>
+        {% if has_filters and show_book_filters %}<a href="{{ url_for('public_search', q=q, type=domain if domain != 'all' else none) }}">Reset filters</a>{% endif %}
+      </div>
+      {% elif total_pages > 1 %}
+      <nav class="search-pagination" aria-label="Search results pages">
+        {% if page > 1 %}<a href="{{ search_url(domain, page - 1) }}" rel="prev" aria-label="Previous page">{{ icon('chevron-left') }} Previous</a>{% endif %}
+        <span aria-current="page">Page {{ page }} of {{ total_pages }}</span>
+        {% if page < total_pages %}<a href="{{ search_url(domain, page + 1) }}" rel="next" aria-label="Next page">Next {{ icon('chevron-right') }}</a>{% endif %}
+      </nav>
+      {% elif total > shown %}<p class="search-result-range">Showing {{ shown }} of {{ total }} matches. Choose a result type to see the rest.</p>{% endif %}
+      {% else %}
+      <div class="search-empty"><h2 id="search-results-label">Search the library</h2><p>Enter a term or choose a suggested topic.</p></div>
+      {% endif %}
+    </section>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static', filename='js/public-search-history.js', v='20261128-u07') }}"></script>{% endblock %}

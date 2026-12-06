@@ -1,0 +1,58 @@
+{% from 'user/_icons.html' import icon %}
+{% set is_studio = request.blueprint == 'admin' %}
+{% set is_support = request.blueprint == 'team' %}
+{% set workspace = 'Admin Studio' if is_studio else 'Official Support' if is_support else '' %}
+{% set ticket = request.endpoint in ('admin.support_ticket', 'team.support_ticket') %}
+{% set ticket_queue = request.endpoint in ('admin.support_tickets', 'team.support_tickets') %}
+{% set attempted_write = request.method not in ('GET', 'HEAD') %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,follow">
+  <title>{{ workspace or 'Live services' }} unavailable | DocoDive</title>
+  {% include 'shared/_experience_init.html' %}
+  <link rel="stylesheet" href="{{ url_for('static',filename='css/errors.css') }}">
+  {% include 'shared/_experience_assets.html' %}
+</head>
+<body class="recovery-page" data-public-site="true">
+  <div class="recovery-shell">
+    <header class="recovery-nav">
+      <a class="recovery-brand" href="{{ url_for('admin.index') if is_studio else url_for('team.dashboard') if is_support else '/' }}">{{ icon('book') }} {{ workspace or 'DocoDive' }}</a>
+      {% include 'shared/_theme_toggle.html' %}
+    </header>
+    <main>
+      <section class="recovery-hero" aria-labelledby="outage-title">
+        <span class="recovery-symbol" aria-hidden="true">{{ icon('settings') }}</span>
+        <p class="recovery-code">503</p>
+        <h1 id="outage-title">{{ workspace ~ ' is' if workspace else 'Live services are' }} temporarily unavailable</h1>
+        {% if workspace %}
+        <p class="recovery-message">The database connection is temporarily unavailable. Try again shortly.</p>
+        {% else %}
+        <p class="recovery-message">We cannot load or verify live library and account information right now. Please try again shortly.</p>
+        {% endif %}
+        {% if attempted_write %}
+        <p class="recovery-hint">{{ 'We could not confirm the decision. Reopen the ticket to check its status before approving or declining again.' if ticket else 'We could not confirm whether your change was saved. Check its status before submitting it again.' }}</p>
+        {% endif %}
+        <div class="recovery-actions">
+          {% if workspace %}
+          <a class="recovery-primary btn" href="{{ request.full_path.rstrip('?') }}">{{ icon('refresh') }} {{ 'Check ticket status' if ticket and attempted_write else 'Reopen ticket' if ticket else 'Try again' }}</a>
+          {% if ticket %}
+          <a href="{{ url_for(request.blueprint ~ '.support_tickets') }}">{{ 'Escalated issues' if is_studio else 'Support tickets' }}</a>
+          {% elif ticket_queue %}
+          <a href="{{ url_for('admin.index') if is_studio else url_for('team.dashboard') }}">Workspace overview</a>
+          {% endif %}
+          {% else %}
+          <a class="recovery-primary" href="/learn/python/beginner">{{ icon('book') }} Learning guides</a>
+          <a href="/contact">Help &amp; contact {{ icon('arrow-right') }}</a>
+          {% endif %}
+        </div>
+        {% if not workspace %}
+        <p class="recovery-hint">Local learning guides and help pages remain available.</p>
+        {% endif %}
+      </section>
+    </main>
+  </div>
+</body>
+</html>

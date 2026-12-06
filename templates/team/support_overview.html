@@ -1,0 +1,113 @@
+{% extends 'team/base.html' %}
+{% from 'team/_support_navigation.html' import shortcuts %}
+{% from 'team/_report_visuals.html' import exact_table, issue_mix, trend_plot %}
+{% from 'user/_official_review_reply.html' import verified_tick %}
+{% set queue_labels={'suggestions':('Recent suggestions','lightbulb'),'reviews':('Reader reviews','star'),'comments':('Book questions awaiting reply','message')} %}
+{% set base=url_for('team.dashboard') %}
+{% set days=filters.days if filters else 30 %}
+{% macro period_selector(key) %}
+<form class="s07-period" action="{{ base }}#{{ key }}" method="get">
+  <label class="visually-hidden" for="{{ key }}-days">{{ 'Reader activity period' if key=='support-readers' else 'Support activity period' }}</label>
+  <select id="{{ key }}-days" name="days" class="form-select">{% for period in periods %}<option value="{{ period }}"{% if period==days %} selected{% endif %}>{{ period }} days</option>{% endfor %}</select>
+  <button class="btn btn-secondary" type="submit" aria-label="Apply activity period">{{ icon('calendar') }}</button>
+</form>
+{% endmacro %}
+{% block title %}{{ 'Community Inbox' if filters and filters.mode else 'Support Overview' }} · DocoDive{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/support-reports.css',v='20261127-s07') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/support-overview.css',v='20261127-s07') }}">
+{% endblock %}
+{% block header_tools %}
+<form class="s07-header-search" action="{{ url_for('team.inbox') }}" role="search">
+  <input type="hidden" name="kind" value="{{ filters.kind if filters and filters.kind!='all' else 'suggestions' }}">
+  <label class="visually-hidden" for="s07-inbox-search">Search Community inbox</label>
+  <input type="search" id="s07-inbox-search" name="q" maxlength="100" placeholder="Search Community inbox">
+  <button type="submit" class="studio-icon-button" aria-label="Search inbox">{{ icon('search') }}</button>
+</form>
+{% endblock %}
+{% block bottom_navigation %}{{ shortcuts('inbox' if filters and filters.mode else 'overview',url_for('team.dashboard',view='inbox',days=days)) }}{% endblock %}
+{% block content %}
+<div class="s07-page{% if filters and filters.mode %} s07-preview{% endif %}">
+{% if overview_error %}
+  <section class="studio-panel"><h1>Support Overview</h1><p role="alert">{{ overview_error }}</p><a class="btn btn-secondary" href="{{ base }}">Return to overview</a></section>
+{% elif filters.mode %}
+  <header class="s07-preview-heading"><h1>Community Inbox</h1><p>Recent suggestions, reviews and book questions.</p></header>
+  <nav class="s07-preview-tabs" aria-label="Preview topics">
+    {% for key,label in [('all','All'),('suggestions','Suggestions'),('reviews','Reviews'),('comments','Questions')] %}
+    <a href="{{ url_for('team.dashboard',view='inbox',kind=key,days=days) }}"{% if key==filters.kind %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <ul class="s07-preview-rows">{% for key,rows in queues.items() %}{% include 'team/_overview_inbox_rows.html' %}{% endfor %}</ul>
+  <a class="btn btn-primary s07-primary s07-full-inbox" href="{{ url_for('team.inbox',kind=filters.kind if filters.kind!='all' else 'suggestions') }}">Open full inbox {{ icon('arrow-right') }}</a>
+{% else %}
+  <header class="s07-hero">
+    <div><h1>Support Overview</h1><p>Review community feedback and reply as DocoDive Official.</p></div>
+    <div class="s07-hero-art" aria-hidden="true">{{ icon('file') }}<span>{{ icon('check') }}</span></div>
+    <div class="s07-hero-actions"><a class="btn btn-secondary" href="{{ url_for('team.support_tickets',view='new') }}">{{ icon('plus') }} New ticket</a><a class="btn btn-secondary" href="{{ url_for('team.inbox') }}">{{ icon('inbox') }} Open inbox</a></div>
+  </header>
+  <section class="s07-metrics" aria-label="Current Support ticket totals">
+    {% for label,value,state,glyph,tone in [('Pending tickets',tickets.counts.open+tickets.counts.reopened if tickets else none,'','inbox','blue'),('In progress',tickets.counts.in_progress if tickets else none,'in_progress','clock','purple'),('Escalated',tickets.counts.escalated if tickets else none,'escalated','shield','yellow'),('Resolved tickets',tickets.counts.resolved if tickets else none,'resolved','check','green')] %}
+    <a href="{{ url_for('team.support_tickets',state=state or none) }}" data-tone="{{ tone }}"><span class="s07-metric-icon">{{ icon(glyph) }}</span><span>{{ label }}</span><strong>{{ value if value is not none else 'Unavailable' }}</strong></a>
+    {% endfor %}
+  </section>
+  <div class="s07-chart-grid">
+    <section class="studio-panel" id="support-activity" aria-labelledby="support-activity-title">
+      <div class="s07-panel-head"><div><h2 id="support-activity-title">{{ icon('chart') }} Support activity</h2><p>Suggestions and audited Official replies by UTC date.</p></div>{{ period_selector('support-activity') }}</div>
+      {% if community is not none %}
+      <div class="s07-chart-legend"><span>Suggestions <b>{{ community.suggestions }}</b></span><span>Audited replies <b>{{ community.replies }}</b></span></div>
+      {{ trend_plot(community.plot,'line','Suggestions','Audited replies') }}
+      <details class="s07-exact"><summary>View exact daily counts</summary>{{ exact_table('Support activity by UTC date',('Day','Suggestions','Audited replies'),community.days) }}</details>
+      {% else %}<p class="s07-empty" role="status">Support activity is temporarily unavailable.</p>{% endif %}
+    </section>
+    {{ issue_mix(tickets,title='Issue mix') }}
+  </div>
+
+  <section id="support-inbox" aria-labelledby="support-inbox-title" tabindex="-1">
+    <div class="s07-section-head"><h2 id="support-inbox-title">{{ icon('inbox') }} Community inbox</h2><a href="{{ url_for('team.dashboard',view='inbox',days=days) }}">Inbox preview {{ icon('arrow-right') }}</a></div>
+    <div class="s07-inbox-grid">
+      {% for key,rows in queues.items() %}
+      <section class="studio-panel s07-queue" aria-label="{{ queue_labels[key][0] }}">
+        <div class="s07-panel-head"><h3>{{ icon(queue_labels[key][1]) }} {{ queue_labels[key][0] }}</h3>{% if rows is not none %}<span class="s07-status">{{ rows|length }} shown</span>{% endif %}</div>
+        <ul>{% include 'team/_overview_inbox_rows.html' %}</ul>
+      </section>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section id="support-reports" aria-labelledby="support-reports-title" tabindex="-1">
+    <div class="s07-section-head"><h2 id="support-reports-title">{{ icon('chart') }} Reports &amp; insights</h2><a href="{{ url_for('team.reports',days=days) }}">Open reports {{ icon('arrow-right') }}</a></div>
+    {% if ranks is not none %}
+    <div class="s07-rank-grid">
+    {% for title,source,glyph,unit in [('Most liked suggestions','top_suggestions','lightbulb','likes'),('Top book download links','books','download','links'),('Most viewed books','viewed_books','eye','views'),('Reader rankings','ranking','users','points')] %}
+      <section class="studio-panel"><h3>{{ icon(glyph) }} {{ title }}</h3><ol>
+        {% for row in ranks[source][:3] %}<li>{% if source=='ranking' %}<strong>{{ row[0] }}</strong><small>{{ row[1] }} {{ unit }}</small>{% elif source=='top_suggestions' %}<a href="{{ url_for('team.inbox',kind='suggestions',item=row[0]) }}">{{ row[1] }}</a><small>{{ row[2] }} {{ unit }}</small>{% else %}<a href="/book/{{ row[0] }}">{{ row[1] }}</a><small>{{ row[2] }} {{ unit }}</small>{% endif %}</li>{% else %}<li>No recorded entries.</li>{% endfor %}
+      </ol></section>
+    {% endfor %}
+    </div>
+    {% else %}<p class="studio-panel" role="status">Content rankings are temporarily unavailable.</p>{% endif %}
+  </section>
+
+  <section class="studio-panel s07-reader" id="support-readers" aria-labelledby="support-readers-title">
+    <div class="s07-panel-head"><div><h2 id="support-readers-title">{{ icon('activity') }} Reader activity</h2><p>Most recent recorded days. The Official account is excluded. Download links count initiations.</p></div>{{ period_selector('support-readers') }}</div>
+    {% if readers is not none %}{{ exact_table('Recent daily reader activity',('Day (UTC)','Page responses','Reading opens','Download links','Signed-in active readers'),readers[-5:],'s07-reader-table') }}
+    {% else %}<p class="s07-empty" role="status">Reader activity is temporarily unavailable.</p>{% endif %}
+  </section>
+
+  <div class="s07-your-grid">
+    <section class="studio-panel" aria-labelledby="assigned-tickets-title"><h2 id="assigned-tickets-title">{{ icon('inbox') }} Assigned to you</h2>
+      {% if tickets is not none %}<ul class="s07-assigned">{% for row in tickets.assigned %}<li><a href="{{ url_for('team.support_ticket',key=row.id) }}">{{ row.title }}</a><span class="s07-status">{{ row.state }}</span><time datetime="{{ row.stamp|replace(' ','T') }}Z">{{ row.stamp }} UTC</time></li>{% else %}<li>No tickets assigned to you.</li>{% endfor %}</ul>
+      {% else %}<p role="status">Assigned tickets are temporarily unavailable.</p>{% endif %}
+    </section>
+    <section class="studio-panel" aria-labelledby="s07-quick-actions-title"><h2 id="s07-quick-actions-title">{{ icon('grid') }} Quick actions</h2>
+      {% if official %}<p>Public reply identity <strong>{{ official.name }}</strong> {{ verified_tick('admin' if official.verified else none) }}</p>{% endif %}
+      <div class="s07-quick-links">
+        <a href="{{ url_for('team.inbox') }}">{{ icon('inbox') }} Community inbox</a><a href="{{ url_for('team.support_tickets') }}">{{ icon('inbox') }} Ticket queue</a>
+        <a href="{{ url_for('team.my_replies') }}">{{ icon('edit') }} My Official replies{% if community is not none %} <small>{{ community.own }} audited in {{ days }} days</small>{% endif %}</a>
+        <a href="{{ url_for('team.help_articles') }}">{{ icon('book') }} Help content <small>{{ (help_count ~ ' live versions published in ' ~ days ~ ' days') if help_count is not none else 'Publication count unavailable' }}</small></a>
+        <a href="{{ url_for('team.reports',days=days) }}">{{ icon('chart') }} Reports</a>
+      </div>
+    </section>
+  </div>
+{% endif %}
+</div>
+{% endblock %}

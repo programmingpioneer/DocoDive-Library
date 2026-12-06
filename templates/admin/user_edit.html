@@ -1,3 +1,27 @@
-{% extends 'admin/admin_base.html' %}{% block content %}<div class="studio-heading"><h1>Edit user</h1><a href="{{ url_for('admin.list_users') }}">Back to users</a></div><form method="post" class="studio-form"><input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
-{% for key,label,type,maxlen in [('username','Username','text',30),('email','Email','email',254),('first_name','First name','text',100),('last_name','Last name','text',100)] %}<label for="{{ key }}">{{ label }}</label><input class="form-control" type="{{ type }}" name="{{ key }}" id="{{ key }}" value="{{ user[key] or '' }}" maxlength="{{ maxlen }}" {% if key in ['username','email'] %}required{% endif %}>{% endfor %}
-<label for="role">Role</label><select class="form-select" id="role" name="role" {% if not studio_user.owner %}disabled{% endif %}><option value="user" {% if user.role=='user' %}selected{% endif %}>Reader</option><option value="admin" {% if user.role=='admin' %}selected{% endif %}>Studio administrator</option></select><label class="studio-check"><input type="checkbox" name="verified" {% if user.verified %}checked{% endif %}> Email verified</label><button class="btn btn-primary" type="submit">Save user</button></form>{% endblock %}
+{% extends 'admin/admin_base.html' %}
+{% block title %}Edit user · DocoDive Studio{% endblock %}
+{% block content %}
+<div class="studio-section-heading">
+  <div><span class="studio-eyebrow">{{ icon('users') }}COMMUNITY</span><h1>{{ icon('users') }} Edit user</h1><p>Keep this member's details and Studio access up to date.</p></div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('admin.list_users') }}">{{ icon('arrow-left') }}Back to users</a>
+</div>
+<div class="studio-workflow-layout">
+  <form method="post" class="studio-form">
+    <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+    <div class="studio-panel-heading"><h2>{{ icon('user') }}Member details</h2></div>
+    <div class="studio-form-grid">
+      {% for key,label,type,maxlen in [('username','Username','text',30),('email','Email','email',254),('first_name','First name','text',100),('last_name','Last name','text',100)] %}
+      <div class="studio-field"><label for="{{ key }}">{{ label }}</label><input class="form-control" type="{{ type }}" name="{{ key }}" id="{{ key }}" value="{{ user[key] or '' }}" maxlength="{{ maxlen }}"{% if key in ['username','email'] %} required{% endif %}></div>
+      {% endfor %}
+      <div class="studio-field studio-field-wide"><h2>{{ icon('shield') }}Account access</h2></div>
+      {% if workspace_enabled|default(false) %}<div class="studio-field studio-field-wide"><p>Studio and Official Support permissions are managed separately by the owner.</p>{% if studio_user.owner %}<a class="btn btn-secondary" href="{{ url_for('admin.support_team') }}">{{ icon('users') }}Support Team Management</a>{% endif %}</div>{% else %}      <div class="studio-field studio-field-wide"><label for="role">Role</label><select class="form-select" id="role" name="role"{% if not studio_user.owner %} disabled{% endif %} aria-describedby="user-role-help"><option value="user"{% if user.role=='user' %} selected{% endif %}>Reader</option><option value="admin"{% if user.role=='admin' %} selected{% endif %}>Studio administrator</option></select><small class="studio-data-note" id="user-role-help">{{ 'Choose the access this member needs.' if studio_user.owner else 'Only the Studio owner can change roles.' }}</small></div>{% endif %}
+      <div class="studio-field studio-field-wide"><label class="studio-check" for="user-verified"><input id="user-verified" type="checkbox" name="verified"{% if user.verified %} checked{% endif %}>Email verified</label></div>
+    </div>
+    <div class="studio-savebar"><button class="btn btn-primary" type="submit">{{ icon('save') }}Save user</button><a class="btn btn-outline-secondary" href="{{ url_for('admin.list_users') }}">{{ icon('x') }}Cancel</a></div>
+  </form>
+  <aside class="studio-panel" aria-labelledby="user-edit-notes">
+    <div class="studio-panel-heading"><h2 id="user-edit-notes">{{ icon('info') }}Access guidance</h2></div>
+    <ul class="studio-guidance-list"><li>A reader can use the public library and community features.</li><li>A Studio administrator can manage the library and community.</li><li>Only the Studio owner can change administrator roles.</li><li>Your own Studio access and the owner account remain protected.</li></ul>
+  </aside>
+</div>
+{% endblock %}

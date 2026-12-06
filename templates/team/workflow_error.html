@@ -1,0 +1,36 @@
+{% extends ('admin/admin_base.html' if studio else 'team/base.html') %}
+{% from 'admin/_workspace_notices.html' import workspace_notice %}
+{% block content %}
+<section class="studio-panel workflow-recovery">
+  <h1{% if retry_url %} tabindex="-1" autofocus aria-describedby="workflow-error-message"{% endif %}>{{ icon('info') }} {{ area ~ ' setup needed' if setup_required else 'Action unavailable' }}</h1>
+  {% if setup_required %}
+    {{ workspace_notice('The workspace owner needs to finish the database setup for this area. ' ~ ('Your changes were not saved. Contact the workspace owner before submitting again.' if unsaved else 'Contact the workspace owner and try again after setup.'), 'warning', message_id='workflow-error-message' if retry_url else none) }}
+    {% if studio %}<p>Apply <code>migrations/20261114_support_operations.sql</code> to the database used by this deployment.</p>{% endif %}
+  {% else %}
+    {{ workspace_notice(message, 'danger', message_id='workflow-error-message' if retry_url else none) }}
+  {% endif %}
+  {% if removal_draft is defined %}
+  <form class="team-form" action="{{ request.path }}" method="post">
+    {% include 'team/_workflow_csrf.html' %}
+    <input type="hidden" name="request_key" value="{{ request_key }}">
+    <label>Removal reason<textarea class="form-control" name="reason" rows="3" minlength="10" maxlength="1000" required>{{ removal_draft }}</textarea></label>
+    {% if not setup_required %}<button class="btn btn-primary" type="submit">{{ icon('refresh') }} Retry removal request</button>{% endif %}
+    <a class="btn btn-secondary" href="{{ url_for('team.inbox') }}">{{ icon('inbox') }} Back to Community inbox</a>
+  </form>
+  {% elif retry_url %}
+  {% if retry_note is defined and retry_note is not none %}
+  <form class="team-form" action="{{ retry_url }}" method="post">
+    {% include 'team/_workflow_csrf.html' %}
+    <input type="hidden" name="action" value="{{ retry_action }}">
+    <input type="hidden" name="request_key" value="{{ retry_key }}">
+    <label for="ticket-retry-note">Internal note</label>
+    <textarea class="form-control" id="ticket-retry-note" name="note" rows="4" required maxlength="3000">{{ retry_note }}</textarea>
+    <button class="btn btn-primary" type="submit">{{ icon('refresh') }} Retry {{ 'escalation' if retry_action == 'escalate' else 'saving note' }}</button>
+  </form>
+  {% endif %}
+  <a class="btn btn-secondary" href="{{ retry_url }}">{{ icon('arrow-left') }} {{ retry_label|default('Return to ticket') }}</a>
+  {% else %}
+  <a class="btn btn-secondary" href="{{ '/admin-studio/' if studio else '/official-support/' }}">{{ icon('arrow-left') }} Workspace overview</a>
+  {% endif %}
+</section>
+{% endblock %}

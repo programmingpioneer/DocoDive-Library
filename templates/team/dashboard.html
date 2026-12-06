@@ -1,0 +1,162 @@
+{% extends 'team/base.html' %}
+{% from 'user/_official_review_reply.html' import verified_tick %}
+
+{% macro reply_form(kind,id) %}
+<form class="team-form" data-team-reply method="post" action="{{ url_for('team.reply',kind=kind,target=id) }}">
+  <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+  <input type="hidden" name="request_key" value="{{ reply_key() }}">
+  <label for="reply-{{ kind }}-{{ id }}">Official reply</label>
+  <textarea class="form-control" id="reply-{{ kind }}-{{ id }}" name="reply" required maxlength="5000" rows="3"></textarea>
+  <div class="team-form-actions"><button class="btn btn-primary" type="submit">{{ icon('message') }} Publish Official reply</button><span data-reply-status role="status"></span></div>
+</form>
+{% endmacro %}
+
+{% macro message_heading(title,meta,tone,glyph) %}
+<span class="studio-metric-icon" data-tone="{{ tone }}">{{ icon(glyph) }}</span>
+<span class="team-message-heading"><strong>{{ title }}</strong><small>{{ meta }}</small></span>
+{{ icon('chevron-down') }}
+{% endmacro %}
+
+{% macro records(caption,headers,rows) %}
+<div class="team-table-scroll" tabindex="0" role="region" aria-label="{{ caption }}">
+  <table class="table">
+    <caption>{{ caption }}</caption>
+    <thead><tr>{% for label in headers %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in rows %}<tr><th scope="row">{{ row[0] }}</th>{% for value in row[1:] %}<td>{{ value }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ headers|length }}">No records in this period.</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% endmacro %}
+
+{% block title %}{{ {'reports':'Community reports'}.get(view, 'Support overview') }} · DocoDive{% endblock %}
+{% block content %}
+{% set view=view|default('overview') %}{% set period=period|default(30) %}
+<header class="studio-section-heading{% if view=='overview' %} workspace-dashboard-banner{% endif %}">
+  <div><h1>{{ {'reports':'Community reports','overview':'Support overview'}[view] }}</h1><p>Review community feedback and respond as DocoDive Official.</p></div>
+  {% if view=='overview' %}<div class="studio-actions"><a class="btn btn-secondary" href="{{ url_for('team.support_tickets',view='new') }}">{{ icon('plus') }} New ticket</a><a class="btn btn-primary" href="{{ url_for('team.inbox') }}">{{ icon('inbox') }} Open inbox</a></div>{% else %}<a class="btn btn-secondary" href="{{ url_for('team.dashboard') }}">{{ icon('arrow-left') }} Support overview</a>{% endif %}
+</header>
+
+{% if ticket_summary and view in ('overview','reports') %}
+{% set states=ticket_summary.states %}
+{% set workspace_metrics=[('Pending tickets',states.get('open',0)+states.get('reopened',0),'inbox','blue'),('In progress',states.get('in_progress',0),'clock','purple'),('Escalated',states.get('escalated',0),'shield','gold'),('Resolved tickets',states.get('resolved',0),'check','teal')] %}
+{% include 'admin/_metric_strip.html' %}
+{% endif %}
+<div class="workspace-overview-grid">
+  <div class="studio-metric-grid">
+    {% set indicators=[('Recent suggestions',data.suggestion_count,'Last ' ~ period ~ ' days','lightbulb','blue'),('Suggestions awaiting reply',data.pending,'All time','inbox','gold')] %}
+    {% if data.questions_pending is defined %}{% set indicators=indicators+[('Book questions awaiting Official reply',data.questions_pending,'All time','message','teal'),('Reader reviews',data.review_count,'Last ' ~ period ~ ' days','star','purple')] %}{% endif %}
+    {% for label,value,range_label,glyph,tone in indicators %}
+    <article class="studio-metric-tile" data-tone="{{ tone }}">
+      <span class="studio-metric-label">{{ label }}</span><span class="studio-metric-icon">{{ icon(glyph) }}</span>
+      <strong>{{ '{:,}'.format(value) }}</strong><small class="studio-record-meta">{{ range_label }}</small>
+    </article>
+    {% endfor %}
+  </div>
+  <section class="studio-panel team-trend" aria-labelledby="team-trend-title">
+    <div class="studio-panel-heading"><h2 id="team-trend-title">{{ icon('chart') }} Support activity</h2><span class="studio-status">{{ icon('calendar') }} Last {{ period }} days</span></div>
+    <dl class="team-trend-legend">
+      <div><dt>Suggestions</dt><dd>{{ '{:,}'.format(data.suggestion_count) }}</dd></div>
+      <div><dt>Audited replies</dt><dd>{{ '{:,}'.format(data.reply_count) }}</dd></div>
+    </dl>
+    {% if data.feedback_trends or data.reply_trends %}
+    <div class="team-trend-plot" data-team-trend hidden>
+      <svg role="img" aria-label="Daily suggestions and audited replies. Exact records are listed below." viewBox="0 0 600 180"></svg>
+    </div>
+    {% else %}<p class="team-empty">No suggestions or replies recorded in this period.</p>{% endif %}
+    <details class="studio-chart-data">
+      <summary>{{ icon('grid') }} View daily records</summary>
+      <div data-team-series="suggestions">{{ records('Suggestions by submission date',['Day','Suggestions','Current likes'],data.feedback_trends) }}</div>
+      <div data-team-series="replies">{{ records('Audited Official replies by date',['Day','Replies'],data.reply_trends) }}</div>
+      <p class="studio-data-note">Likes are current totals for suggestions submitted on each date.</p>
+    </details>
+  </section>
+</div>
+
+
+{% if view=='overview' %}
+<section id="support-inbox" aria-labelledby="support-inbox-title" tabindex="-1">
+  <div class="workspace-section-label"><h2 id="support-inbox-title">Community inbox</h2><p>Replies are public. Responder identity is visible to the owner in the private audit.</p></div>
+  <div class="team-columns">
+    <section class="studio-panel" aria-labelledby="support-suggestions-title">
+      <div class="studio-panel-heading"><h2 id="support-suggestions-title">{{ icon('lightbulb') }} Recent suggestions</h2><span class="studio-status">{{ data.suggestions|length }} shown</span></div>
+      <div class="team-message-list">
+        {% for row in data.suggestions %}
+        <details class="team-message-card" id="suggestion-{{ row[0] }}" {% if loop.first %}open{% endif %}>
+          <summary>{{ message_heading(row[1], (row[3] or 0) ~ ' likes · ' ~ row[4], 'blue', 'lightbulb') }}</summary>
+          <div class="team-message-body">
+            <p class="team-message">{{ row[2] }}</p>
+            {% if row[5] is not none %}
+            <div class="team-reply"><span class="official-review-name"><strong>DocoDive Official</strong>{{ verified_tick(official_staff_badge() if official_staff_badge is defined else none) }}</span><p>{{ row[5] }}</p></div>
+            {% else %}{{ reply_form('feedback',row[0]) }}{% endif %}
+          </div>
+        </details>
+        {% else %}<p class="team-empty">No suggestions have been submitted yet.</p>{% endfor %}
+      </div>
+    </section>
+
+    <div class="workspace-stack">
+      <section class="studio-panel" aria-labelledby="support-reviews-title">
+        <div class="studio-panel-heading"><h2 id="support-reviews-title">{{ icon('star') }} Reader reviews</h2><span class="studio-status">{{ data.reviews|length }} shown</span></div>
+        <div class="team-message-list">
+          {% for row in data.reviews %}
+          <details class="team-message-card">
+            <summary>{{ message_heading(row[1], row[3] ~ '/5 · ' ~ (row[4] or 'DocoDive feedback'), 'gold', 'star') }}</summary>
+            <div class="team-message-body"><p class="team-message">{{ row[2] or 'Rating only' }}</p><a class="btn btn-secondary" href="{{ url_for('team.inbox',kind='reviews',item=row[0],_anchor='reviews-' ~ row[0]) }}">{{ icon('arrow-right') }} Review in inbox</a></div>
+          </details>
+          {% else %}<p class="team-empty">No reader reviews yet.</p>{% endfor %}
+        </div>
+      </section>
+      <section class="studio-panel" aria-labelledby="support-questions-title">
+        <div class="studio-panel-heading"><h2 id="support-questions-title">{{ icon('message') }} Book questions</h2><span class="studio-status">{{ data.comments|length }} shown</span></div>
+        <div class="team-message-list">
+          {% for row in data.comments %}
+          <details class="team-message-card">
+            <summary>{{ message_heading(row[1], row[3], 'purple', 'message') }}</summary>
+            <div class="team-message-body"><p class="team-message">{{ row[2] }}</p>{{ reply_form('comment',row[0]) }}</div>
+          </details>
+          {% else %}<p class="team-empty">No public book questions yet.</p>{% endfor %}
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+{% if view in ('overview','reports') %}
+{% if ticket_summary %}<section class="studio-panel"><h2>{{ icon('grid') }} Support workload by issue type</h2><ul class="workflow-records">{% for label,count in ticket_summary.categories %}<li><span>{{ label }}</span><strong>{{ count }}</strong></li>{% else %}<li>No support tickets recorded.</li>{% endfor %}</ul><a class="btn btn-secondary" href="{{ url_for('team.support_tickets') }}">{{ icon('inbox') }} Open ticket queue</a></section>{% endif %}
+<section id="support-reports" aria-labelledby="support-reports-title" tabindex="-1">
+  <div class="studio-section-heading workspace-section-label"><h2 id="support-reports-title">Community reports</h2>{% if view=='overview' %}<a href="{{ url_for('team.reports') }}" class="btn btn-secondary">{{ icon('chart') }} Open reports</a>{% else %}<form class="studio-actions"><label>Period <select class="form-select" name="days">{% for days in [7,30,90] %}<option value="{{ days }}" {{ 'selected' if period==days }}>{{ days }} days</option>{% endfor %}</select></label><button class="btn btn-secondary">{{ icon('filter') }} Apply</button></form>{% endif %}</div>
+  <div class="team-report-grid">
+    <section class="studio-panel">
+      <div class="studio-panel-heading"><h2>{{ icon('lightbulb') }} Most liked suggestions</h2></div>
+      {% set visible_suggestion_ids=data.suggestions|map(attribute=0)|list %}
+      <ol class="team-rank-list">{% for row in data.top_suggestions %}
+        <li><span class="team-rank-number">{{ loop.index }}</span>{% if row[0] in visible_suggestion_ids %}<a href="#suggestion-{{ row[0] }}">{{ row[1] }}</a>{% else %}<a href="{{ url_for('team.inbox',kind='suggestions',item=row[0],_anchor='suggestion-' ~ row[0]) }}">{{ row[1] }}</a>{% endif %}<small>{{ row[2] }} likes</small></li>
+      {% else %}<li class="team-empty">No suggestions yet.</li>{% endfor %}</ol>
+    </section>
+    <section class="studio-panel">
+      <div class="studio-panel-heading"><h2>{{ icon('download') }} Top downloaded books</h2></div>
+      <ol class="team-rank-list">{% for row in data.books %}
+        <li><span class="team-rank-number">{{ loop.index }}</span><a href="/book/{{ row[0] }}">{{ row[1] }}</a><small>{{ row[2] }} downloads</small></li>
+      {% else %}<li class="team-empty">No published books yet.</li>{% endfor %}</ol>
+    </section>
+    <section class="studio-panel">
+      <div class="studio-panel-heading"><h2>{{ icon('eye') }} Most viewed books</h2></div>
+      <ol class="team-rank-list">{% for row in data.viewed_books %}
+        <li><span class="team-rank-number">{{ loop.index }}</span><a href="/book/{{ row[0] }}">{{ row[1] }}</a><small>{{ row[2] }} views</small></li>
+      {% else %}<li class="team-empty">No published books yet.</li>{% endfor %}</ol>
+    </section>
+    <section class="studio-panel">
+      <div class="studio-panel-heading"><h2>{{ icon('trophy') }} Reader rankings</h2></div>
+      <ol class="team-rank-list">{% for row in data.ranking %}
+        <li><span class="team-rank-number">{{ loop.index }}</span><strong>{{ row[0] }}</strong><small>{{ row[1] }} points</small></li>
+      {% else %}<li class="team-empty">No recorded reader points.</li>{% endfor %}</ol>
+    </section>
+  </div>
+  <section class="studio-panel" aria-labelledby="support-readers-title">
+    <div class="studio-panel-heading"><h2 id="support-readers-title">{{ icon('activity') }} Reader activity</h2><span class="studio-status">{{ icon('calendar') }} Last {{ period }} days</span></div>
+    {{ records('Recorded daily activity, excluding the Official account',['Day','Page responses','Reading opens','Download links','Signed-in readers'],data.trends) }}
+  </section>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='js/support-trend.js',v='20261113-workspace') }}" defer></script>{% endblock %}

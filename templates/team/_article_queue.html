@@ -1,0 +1,14 @@
+<ul class="workflow-records article-queue-list">
+  {% for entry in entries %}
+    {% set active = selected_article is defined and entry.id==selected_article.id and entry.revision==selected_article.revision %}
+    <li{% if active %} class="ticket-queue-selected"{% endif %}>
+      <div>
+        <a href="{{ url_for(panel ~ '.help_article',key=entry.id,revision=entry.revision if studio else none,queue=queue_state or none) }}#review-detail"{% if active %} aria-current="page"{% endif %}>{{ entry.title }}</a>
+        <small>{{ kinds[entry.kind] }} · Revision {{ entry.revision }}{% if studio %} · Author #{{ entry.author }}{% endif %}</small>
+      </div>
+      <span class="studio-status" data-status="{{ entry.state }}">{{ 'Published' if entry.state=='published' else queue_states.get(entry.state, entry.state|replace('_',' ')|capitalize) }}</span>
+    </li>
+  {% else %}
+    <li>{{ 'No revisions match this status.' if queue_state else 'No articles yet.' }}</li>
+  {% endfor %}
+</ul>

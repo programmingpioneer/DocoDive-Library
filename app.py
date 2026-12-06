@@ -45,11 +45,13 @@ from flask import send_file
 import boto3
 from botocore.config import Config
 from pdf_delivery import PDFDeliveryError, open_pdf_object, resolve_r2_key, trusted_public_pdf_url
-from pypdf import PdfReader
+from book_catalogue import related_pdf_books
 import mysql.connector as mysql_connector_module
 from werkzeug.utils import secure_filename
 from werkzeug.exceptions import RequestEntityTooLarge
 from password_security import generate_password_hash, check_password_hash
+from reader_recovery import ReaderRecovery, recovery_origin, recovery_telemetry
+from studio_auth import AuthError
 from dotenv import load_dotenv
 
 from flask_limiter import Limiter
@@ -78,6 +80,25 @@ except ImportError:
 app = Flask(__name__)
 
 
+@app.after_request
+def private_recovery_pages(response):
+    if request.endpoint in {"forgot_password", "verify_code", "reset_password", "legacy_reset_password"}:
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return response
+
+
+@app.after_request
+def private_notification_pages(response):
+    if request.endpoint in {"user_notifications", "user_notification_detail", "user_preferences",
+                            "get_notifications", "unread_notification_count", "mark_notification_read",
+                            "delete_notification", "mark_all_notifications_read"}:
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return response
+
+
 @app.before_request
 def serve_healthcheck():
     """Keep process health probes ahead of redirects, sessions and rate limits."""
@@ -103,6 +124,8 @@ if sentry_dsn:
         traces_sample_rate=1.0,
         environment=os.getenv("FLASK_ENV", "development"),
         send_default_pii=False,
+        before_send=recovery_telemetry,
+        before_send_transaction=recovery_telemetry,
     )
     app.logger.info("Sentry initialized")
 else:
@@ -132,6 +155,9 @@ USER_ACTION_RATELIMIT = os.getenv("RATELIMIT_USER_ACTION", "20 per minute")
 
 app.config["CACHE_TYPE"] = "SimpleCache"
 app.config["CACHE_DEFAULT_TIMEOUT"] = 300
+app.config["BOOK_PDF_METADATA_ENABLED"] = _env_bool("BOOK_PDF_METADATA_ENABLED")
+app.config["ASSESSMENT_PILOT_ENABLED"] = _env_bool("ASSESSMENT_PILOT_ENABLED")
+app.config["ASSESSMENT_PILOT_WRITES_ENABLED"] = _env_bool("ASSESSMENT_PILOT_WRITES_ENABLED")
 
 # Use HTTPS in production and HTTP for the local development server.
 app.config["PREFERRED_URL_SCHEME"] = "https" if IS_PRODUCTION else "http"
@@ -200,13 +226,9 @@ app.config["MYSQL_DB"] = os.environ.get("DB_NAME") or os.environ.get(
     "MYSQL_DB", "docodive_dev"
 )
 
-app.config["MYSQL_SSL_CA"] = os.environ.get("MYSQL_SSL_CA") or os.path.join(
-    os.path.dirname(__file__), "ssl", "isrgrootx.pem"
-)
-app.config["MYSQL_SSL_VERIFY_CERT"] = _env_bool("MYSQL_SSL_VERIFY_CERT", False)
-app.config["MYSQL_SSL_VERIFY_IDENTITY"] = _env_bool("MYSQL_SSL_VERIFY_IDENTITY", False)
-
-from mysql.connector.pooling import MySQLConnectionPool
+from database_config import database_tls
+from database_resilience import BoundedConnections, DatabaseUnavailable
+from database_schema import require_assessment, require_review_likes
 
 db_config = {
     "host": app.config["MYSQL_HOST"],
@@ -216,22 +238,14 @@ db_config = {
     "port": app.config["MYSQL_PORT"],
     "use_pure": True,
     "autocommit": True,
-    "connection_timeout": 10,
-    "read_timeout": 15,
-    "write_timeout": 15,
+    "connection_timeout": 3,
+    "read_timeout": 3,
+    "write_timeout": 3,
 }
-ssl_ca = app.config.get("MYSQL_SSL_CA")
-if ssl_ca:
-    db_config["ssl_ca"] = ssl_ca
-    db_config["ssl_verify_cert"] = app.config.get("MYSQL_SSL_VERIFY_CERT", False)
-    db_config["ssl_verify_identity"] = app.config.get(
-        "MYSQL_SSL_VERIFY_IDENTITY", False
-    )
+db_config.update(database_tls(db_config["host"], os.environ))
 
 
-pool = MySQLConnectionPool(
-    pool_name="mypool", pool_size=20, pool_reset_session=False, **db_config
-)
+pool = BoundedConnections(mysql_connector_module.connect, db_config, limit=20, logger=app.logger)
 
 
 class MySQLWrapper:
@@ -240,29 +254,13 @@ class MySQLWrapper:
 
     @property
     def connection(self):
-        if "db_conn" not in g:
-            g.db_conn = pool.get_connection()
-        else:
-            try:
-                # Har use se pehle connection zinda hai ya nahi check karo
-                g.db_conn.ping(reconnect=False)
-            except Exception:
-                # Agar connection dead ho gaya to naya le lo
-                try:
-                    g.db_conn.close()
-                except Exception:
-                    pass
-                g.db_conn = pool.get_connection()
-        return g.db_conn
+        from database_resilience import request_connection
+
+        return request_connection(pool, g)
 
     @property
     def connector(self):
         return self.connection
-
-    @property
-    def connector(self):
-        return self.connection
-
 
 @app.teardown_appcontext
 def close_db_connection(exception):
@@ -286,6 +284,23 @@ def csrf_protect():
     ):
         return
     if request.method in ("POST", "PUT", "DELETE", "PATCH"):
+        if getattr(request, "blueprint", None) == "assessment":
+            request.max_content_length = 8 * 1024
+        if getattr(request, "endpoint", None) == "admin.inspect_upload":
+            request.max_content_length = 21 * 1024 * 1024
+        if getattr(request, "endpoint", None) == "admin.edit_official_profile":
+            request.max_content_length = 11 * 1024 * 1024
+        if getattr(request, "endpoint", None) in {
+            "user_signup", "user_signup_verify", "user_signup_resend", "user_signup_change_email",
+            "forgot_password", "verify_code", "reset_password", "legacy_reset_password",
+        }:
+            request.max_content_length = 16 * 1024
+        if getattr(request, "endpoint", None) in {
+            "admin.help_article", "admin.support_ticket", "admin.support_moderation",
+            "admin.support_team", "team.help_article", "team.support_ticket",
+            "team.removal_request", "team.my_replies", "admin.my_replies",
+        }:
+            request.max_content_length = 128 * 1024
         token = session.get("_csrf_token", "")
         supplied = request.headers.get("X-CSRF-Token") or request.form.get(
             "_csrf_token", ""
@@ -336,43 +351,49 @@ oauth.register(
 
 
 def compress_image(image_bytes, max_size=(600, 600), quality=85):
-    img = Image.open(io.BytesIO(image_bytes))
-    img.thumbnail(max_size, Image.LANCZOS)
-    output = io.BytesIO()
-    if img.mode in ("RGBA", "P"):
-        img = img.convert("RGB")
-    img.save(output, format="JPEG", quality=quality, optimize=True)
-    return output.getvalue()
+    formats = ("JPEG", "PNG", "GIF", "WEBP")
+    try:
+        with Image.open(io.BytesIO(image_bytes), formats=formats) as image:
+            if image.format not in formats:
+                raise ValueError("Unsupported image format.")
+            image.thumbnail(max_size, Image.LANCZOS)
+            output = io.BytesIO()
+            if image.mode in ("L", "RGB", "CMYK"):
+                image.save(output, format="JPEG", quality=quality, optimize=True)
+            else:
+                with image.convert("RGB") as rgb:
+                    rgb.save(output, format="JPEG", quality=quality, optimize=True)
+            return output.getvalue()
+    except (OSError, SyntaxError, Image.DecompressionBombError) as error:
+        raise ValueError("The image could not be decoded.") from error
 
 
 def get_book_of_the_day():
-    today = datetime.utcnow().date()
-    seed = today.toordinal()
-    random.seed(seed)
+    today = datetime.now(timezone.utc).date()
     cur = mysql.connection.cursor()
-    cur.execute("SELECT COUNT(*) FROM documents WHERE approved = 1")
-    total = cur.fetchone()[0]
-    if total == 0:
-        cur.close()
-        return None
-    offset = random.randint(0, total - 1)
-    cur.execute(
-        """
-        SELECT d.id, d.title, d.author, c.level, d.image_url, d.telegram_link
+    published_pdfs = """
         FROM documents d JOIN categories c ON d.category_id = c.id
-        WHERE d.approved = 1
-        LIMIT 1 OFFSET %s
-    """,
-        (offset,),
-    )
-    book = cur.fetchone()
-    cur.execute(
-        "UPDATE documents SET view_count = view_count + 1 WHERE id = %s", (book[0],)
-    )
-    mysql.connection.commit()
-    cur.close()
-    random.seed()
-    return book
+        WHERE d.approved = 1 AND COALESCE(d.status, 'approved') = 'approved'
+          AND COALESCE(d.resource_type, 'pdf') = 'pdf'
+    """
+    try:
+        cur.execute(f"SELECT COUNT(*) {published_pdfs}")
+        total = cur.fetchone()[0]
+        if not total:
+            return None
+        offset = random.Random(today.toordinal()).randrange(total)
+        cur.execute(
+            f"""
+            SELECT d.id, d.title, d.author, c.level, d.image_url, d.telegram_link, d.description
+            {published_pdfs}
+            ORDER BY d.id
+            LIMIT 1 OFFSET %s
+            """,
+            (offset,),
+        )
+        return cur.fetchone()
+    finally:
+        cur.close()
 
 
 app.config["ADMIN_NOTIFICATION_EMAIL"] = os.getenv("ADMIN_NOTIFICATION_EMAIL")
@@ -418,6 +439,7 @@ r2_client = boto3.client(
     region_name="auto",
 )
 R2_BUCKET = os.getenv("R2_BUCKET_NAME", "docodive")
+R2_PRIVATE_BOOKS_BUCKET = os.getenv("R2_PRIVATE_BOOKS_BUCKET", "").strip()
 R2_PUBLIC_BASE = os.getenv(
     "R2_PUBLIC_DOMAIN", "https://pub-8f5fcc3c01514e53b12396f444c45448.r2.dev"
 ).rstrip("/")
@@ -436,11 +458,32 @@ def upload_to_r2(file_bytes, key, content_type="application/octet-stream"):
     return f"{R2_PUBLIC_BASE}/{key}"
 
 
+def upload_book_asset(file_bytes, key, content_type):
+    """Keep submissions in a separate, non-public bucket throughout their lifetime."""
+    bucket = book_asset_bucket(key)
+    if bucket is None or bucket == R2_BUCKET:
+        raise RuntimeError("Private book storage is unavailable")
+    r2_client.put_object(Bucket=bucket, Key=key, Body=file_bytes, ContentType=content_type,
+                         CacheControl="private, no-store")
+    return key
+
+
+def book_asset_bucket(key):
+    if key.startswith("docodive/private/"):
+        return R2_PRIVATE_BOOKS_BUCKET if R2_PRIVATE_BOOKS_BUCKET and R2_PRIVATE_BOOKS_BUCKET != R2_BUCKET else None
+    return R2_BUCKET
+
+
 def delete_from_r2(key):
     try:
-        r2_client.delete_object(Bucket=R2_BUCKET, Key=key)
+        bucket = book_asset_bucket(key)
+        if not bucket:
+            return False
+        r2_client.delete_object(Bucket=bucket, Key=key)
+        return True
     except Exception:
-        pass
+        app.logger.warning("R2 object cleanup failed")
+        return False
 
 
 def generate_r2_key(folder, base_name, ext):
@@ -499,21 +542,29 @@ def send_email_via_api(subject, recipient, body, html_body=None):
             timeout=10,
         )
         if resp.status_code == 201:
-            app.logger.info("Email sent via API to %s", recipient)
             return True
         else:
             app.logger.error("Brevo API delivery failed, status=%s", resp.status_code)
             return False
-    except Exception as e:
-        app.logger.exception("Brevo API request failed: %s", e)
+    except requests.RequestException:
+        app.logger.warning("Brevo API request failed")
         return False
 
 
 def send_email_notification(subject, recipient, body, html_body=None):
+    from email_design import build_account_email, email_layout, email_text
     recipient = (recipient or "").strip()
     subject = " ".join((subject or "").splitlines()).strip()
     if not recipient or "\r" in recipient or "\n" in recipient:
         return False
+    if not html_body:
+        html_body = build_account_email(subject, [body or ""])['html']
+    elif 'data-docodive-email="v1"' not in html_body:
+        parsed = BeautifulSoup(html_body, "html.parser")
+        content = parsed.body.decode_contents() if parsed.body else str(parsed)
+        html_body = email_layout(subject, "DocoDive update", subject, content,
+                                 support_email=app.config.get("SUPPORT_EMAIL"))
+    body = email_text(html_body) or body or ""
     return send_email_via_api(subject, recipient, body, html_body)
 
 
@@ -563,7 +614,7 @@ def sync_brevo_contact(email, first_name="", last_name=""):
 
 
 def track_download(book_id):
-    if "user_id" in session:
+    if "user_id" in session and not is_official_user(session["user_id"]):
         cur = mysql.connection.cursor()
         cur.execute(
             "INSERT INTO download_history (user_id, book_id) VALUES (%s, %s)",
@@ -574,6 +625,8 @@ def track_download(book_id):
 
 
 def award_points(user_id, points, book_id=None, action="activity"):
+    if is_official_user(user_id):
+        return
     cur = mysql.connection.cursor()
     cur.execute(
         "INSERT INTO user_points (user_id, points, action, book_id) VALUES (%s, %s, %s, %s)",
@@ -584,6 +637,8 @@ def award_points(user_id, points, book_id=None, action="activity"):
 
 
 def create_notification(user_id, type, message, link=None, metadata=None):
+    from notification_text import notification_text
+    message = notification_text(message)
     cur = mysql.connection.cursor()
     cur.execute(
         "INSERT INTO notifications (user_id, message, link, type, metadata) VALUES (%s, %s, %s, %s, %s)",
@@ -625,12 +680,12 @@ def normalize_for_duplicate_check(title):
     return re.sub(r"\s+", " ", t).strip().lower()
 
 
-def is_duplicate(title, author, conn):
+def is_duplicate(title, author, conn, *, lock=False):
     norm_title = normalize_for_duplicate_check(title)
     cur = conn if hasattr(conn, "execute") else conn.cursor()
     try:
         cur.execute(
-            "SELECT id, title FROM documents WHERE LOWER(author) = %s",
+            "SELECT id, title FROM documents WHERE LOWER(author) = %s" + (" FOR UPDATE" if lock else ""),
             (author.lower(),),
         )
         rows = cur.fetchall()
@@ -937,84 +992,19 @@ def _safe(value):
 
 
 def _email_button(url, label, color=BRAND_COLOR):
-    return f"""
-        <table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin:28px 0 8px;">
-          <tr><td bgcolor="{color}" style="border-radius:8px;">
-            <a href="{_safe(url)}" target="_blank" rel="noopener"
-               style="display:inline-block;padding:14px 24px;border-radius:8px;color:#ffffff;
-                      font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:700;
-                      line-height:20px;text-decoration:none;">{_safe(label)}</a>
-          </td></tr>
-        </table>
-    """
+    from email_design import email_button
+    return email_button(url, label, color)
 
 
 def _email_link(url):
-    safe_url = _safe(url)
-    return f"""
-        <p style="margin:20px 0 0;color:#6B7280;font-size:12px;line-height:18px;">
-          Button not working? Copy this link into your browser:<br>
-          <a href="{safe_url}" style="color:{BRAND_COLOR};word-break:break-all;">{safe_url}</a>
-        </p>
-    """
+    from email_design import email_link
+    return email_link(url)
 
 
 def _email_layout(preheader, label, title, content):
-    support_email = _safe(app.config.get("SUPPORT_EMAIL"))
-    support = (
-        f'Need help? <a href="mailto:{support_email}" style="color:{BRAND_COLOR};text-decoration:none;">Contact DocoDive Support</a>.'
-        if support_email
-        else "This is an automated account and security email from DocoDive."
-    )
-    return f"""<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="x-apple-disable-message-reformatting">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{BRAND_NAME}</title>
-  <style>
-    @media only screen and (max-width:600px) {{
-      .card {{ width:100% !important; border-radius:0 !important; }}
-      .pad {{ padding:28px 22px !important; }}
-      .title {{ font-size:26px !important; line-height:32px !important; }}
-    }}
-  </style>
-</head>
-<body style="margin:0;padding:0;background:#F3F4F6;">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;">{_safe(preheader)}&nbsp;&zwnj;&nbsp;&zwnj;</div>
-  <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="background:#F3F4F6;">
-    <tr><td align="center" style="padding:32px 12px;">
-      <table role="presentation" class="card" width="600" border="0" cellpadding="0" cellspacing="0"
-             style="width:600px;max-width:600px;background:#FFFFFF;border-radius:16px;overflow:hidden;">
-        <tr><td style="padding:26px 40px;background:{BRAND_DARK};">
-          <table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr>
-            <td width="40" height="40" align="center" style="width:40px;height:40px;border-radius:10px;background:{BRAND_COLOR};
-                color:#FFFFFF;font:800 23px Arial,Helvetica,sans-serif;">D</td>
-            <td style="padding-left:12px;color:#FFFFFF;font-family:Arial,Helvetica,sans-serif;">
-              <div style="font-size:19px;font-weight:800;line-height:22px;">{BRAND_NAME}</div>
-              <div style="padding-top:3px;color:#C7D2FE;font-size:12px;line-height:16px;">Free knowledge. Built for curious minds.</div>
-            </td>
-          </tr></table>
-        </td></tr>
-        <tr><td class="pad" style="padding:40px;color:#374151;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:25px;">
-          <div style="color:{BRAND_COLOR};font-size:13px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;">{_safe(label)}</div>
-          <h1 class="title" style="margin:10px 0 16px;color:{BRAND_DARK};font-size:30px;line-height:37px;">{_safe(title)}</h1>
-          {content}
-        </td></tr>
-        <tr><td style="padding:24px 40px;background:#F9FAFB;border-top:1px solid #E5E7EB;color:#6B7280;
-                       font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:19px;text-align:center;">
-          <p style="margin:0 0 8px;">{support}</p>
-          <p style="margin:0;">© {datetime.now().year} DocoDive · Free Knowledge, Pure Discipline.</p>
-        </td></tr>
-      </table>
-      <p style="margin:18px 0 0;color:#9CA3AF;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:16px;">
-        DocoDive will never ask for your password or verification code by email.
-      </p>
-    </td></tr>
-  </table>
-</body>
-</html>"""
+    from email_design import email_layout
+    return email_layout(preheader, label, title, content,
+                        support_email=app.config.get("SUPPORT_EMAIL"))
 
 
 def make_verification_email(username, verify_link):
@@ -1083,25 +1073,17 @@ def make_upload_notification_email(title, author, category):
 @app.route("/reviews")
 def reviews_page():
     """Public reviews page with rating breakdown, category metrics, and paginated reviews."""
+    from public_presentation import PUBLIC_REVIEW_BOOK, PUBLIC_WRITTEN_REVIEWS
+
     cur = mysql.connection.cursor()
 
-    # Real review count (sirf non-empty comments)
-    cur.execute(
-        "SELECT COUNT(*) FROM reviews WHERE comment IS NOT NULL AND TRIM(comment) != ''"
-    )
-    total_reviews = cur.fetchone()[0] or 0
-
-    # Real breakdown (5 → 1)
-    cur.execute("""
-        SELECT rating, COUNT(*)
-        FROM reviews
-        WHERE comment IS NOT NULL AND TRIM(comment) != ''
-        GROUP BY rating
-        """)
+    cur.execute(f"SELECT r.rating, COUNT(*) {PUBLIC_WRITTEN_REVIEWS} GROUP BY r.rating")
     breakdown = {5: 0, 4: 0, 3: 0, 2: 0, 1: 0}
-    for row in cur.fetchall():
-        if row[0] in breakdown:
-            breakdown[row[0]] = row[1]
+    rating_counts = cur.fetchall()
+    total_reviews = sum(count for _, count in rating_counts)
+    for rating, count in rating_counts:
+        if rating in breakdown:
+            breakdown[rating] = count
 
     # Real average rating
     weighted_sum = sum(star * count for star, count in breakdown.items())
@@ -1116,7 +1098,7 @@ def reviews_page():
 
     # Recent reviews list (full name + avatar)
     cur.execute(
-        """
+        f"""
         SELECT r.id,
                u.username,
                COALESCE(
@@ -1132,12 +1114,10 @@ def reviews_page():
                r.created_at,
                r.book_id,
                d.title,
-               d.slug
-        FROM reviews r
-        JOIN users u ON r.user_id = u.id
-        LEFT JOIN documents d ON d.id = r.book_id AND d.approved = 1
-        WHERE r.comment IS NOT NULL AND TRIM(r.comment) != ''
-        ORDER BY r.created_at DESC
+               d.slug,
+               u.id
+        {PUBLIC_WRITTEN_REVIEWS}
+        ORDER BY r.created_at DESC, r.id DESC
         LIMIT %s OFFSET %s
         """,
         (per_page, offset),
@@ -1154,13 +1134,35 @@ def reviews_page():
             "book_id": r[7],
             "book_title": r[8],
             "book_slug": r[9],
+            "user_id": r[10],
+            "is_official": is_official_user(r[10]),
         }
         for r in cur.fetchall()
     ]
 
+    from community_presentation import official_review_reply_body
+    from community_staff import public_reply_ownership
+
+    # Published Official responses, bounded to three per visible review.
+    if reviews:
+        parents=tuple(-item["review_id"] for item in reviews)
+        cur.execute(
+            "SELECT id,parent_id,comment FROM (SELECT bc.id,bc.parent_id,bc.comment,bc.created_at,"
+            "ROW_NUMBER() OVER (PARTITION BY bc.parent_id ORDER BY bc.created_at DESC,bc.id DESC) AS reply_order "
+            "FROM book_comments bc JOIN site_settings s ON s.`key`='official_user_id' "
+            "AND bc.user_id=CAST(s.`value` AS UNSIGNED) WHERE bc.parent_id IN ("+
+            ",".join(["%s"]*len(parents))+") ) replies WHERE reply_order<=3 ORDER BY created_at,id",parents)
+        replies={}
+        reply_rows = cur.fetchall()
+        owned = public_reply_ownership('review', [row[0] for row in reply_rows])
+        for reply_id, parent, text in reply_rows:
+            replies.setdefault(-parent,[]).append(dict(id=reply_id, text=official_review_reply_body(text), owned=reply_id in owned))
+        for item in reviews:
+            item["official_replies"]=replies.get(item["review_id"],[])
+
     # Books list for Add Review dropdown
     cur.execute(
-        "SELECT id, title FROM documents WHERE approved = 1 ORDER BY title LIMIT 100"
+        f"SELECT d.id, d.title FROM documents d WHERE {PUBLIC_REVIEW_BOOK} ORDER BY d.title, d.id LIMIT 100"
     )
     books = [{"id": b[0], "title": b[1]} for b in cur.fetchall()]
 
@@ -1182,6 +1184,8 @@ def reviews_page():
 @limiter.limit(PUBLIC_RATELIMIT)
 def review_book_search():
     """Search the approved catalog for the optional review book picker."""
+    from public_presentation import PUBLIC_REVIEW_BOOK
+
     query = request.args.get("q", "").strip()
     if len(query) > 100:
         return jsonify({"error": "Search must be at most 100 characters"}), 400
@@ -1190,11 +1194,11 @@ def review_book_search():
     cur = mysql.connection.cursor()
     try:
         cur.execute(
-            """
-            SELECT id, title, author FROM documents
-            WHERE approved = 1
-              AND (title LIKE %s ESCAPE '=' OR COALESCE(author, '') LIKE %s ESCAPE '=')
-            ORDER BY title, id LIMIT 21
+            f"""
+            SELECT d.id, d.title, d.author FROM documents d
+            WHERE {PUBLIC_REVIEW_BOOK}
+              AND (d.title LIKE %s ESCAPE '=' OR COALESCE(d.author, '') LIKE %s ESCAPE '=')
+            ORDER BY d.title, d.id LIMIT 21
             """,
             (pattern, pattern),
         )
@@ -1210,53 +1214,33 @@ def review_book_search():
 # _================== REVIEW LIKE TOGGLE API ==================
 @app.route("/api/review/<int:review_id>/like", methods=["POST"])
 def toggle_review_like(review_id):
+    from public_presentation import PUBLIC_WRITTEN_REVIEWS
+
     if "user_id" not in session:
         return jsonify({"error": "Login required"}), 401
     user_id = session["user_id"]
-    cur = mysql.connection.cursor()
-    cur.execute(
-        "SELECT id FROM review_likes WHERE user_id = %s AND review_id = %s",
-        (user_id, review_id),
-    )
-    existing = cur.fetchone()
-    if existing:
+    store = Store(mysql)
+    require_review_likes(store)
+    with store.transaction() as cur:
+        cur.execute("SELECT id FROM users WHERE id=%s FOR UPDATE", (user_id,))
+        if not cur.fetchone():
+            return jsonify({"error": "Login required"}), 401
+        cur.execute(f"SELECT r.id {PUBLIC_WRITTEN_REVIEWS} AND r.id=%s FOR UPDATE", (review_id,))
+        if not cur.fetchone():
+            return jsonify({"error": "Review not found"}), 404
         cur.execute(
-            "DELETE FROM review_likes WHERE user_id = %s AND review_id = %s",
-            (user_id, review_id),
+            "DELETE FROM review_likes WHERE user_id=%s AND review_id=%s", (user_id, review_id)
         )
-        liked = False
-    else:
+        liked = cur.rowcount == 0
+        if liked:
+            cur.execute("INSERT INTO review_likes (user_id,review_id) VALUES (%s,%s)", (user_id, review_id))
         cur.execute(
-            "INSERT INTO review_likes (user_id, review_id) VALUES (%s, %s)",
-            (user_id, review_id),
+            "UPDATE reviews SET like_count=(SELECT COUNT(*) FROM review_likes WHERE review_id=%s) WHERE id=%s",
+            (review_id, review_id),
         )
-        liked = True
-    mysql.connection.commit()
-    cur.execute("SELECT COUNT(*) FROM review_likes WHERE review_id = %s", (review_id,))
-    like_count = cur.fetchone()[0]
-    cur.execute(
-        "UPDATE reviews SET like_count = %s WHERE id = %s", (like_count, review_id)
-    )
-    mysql.connection.commit()
-    cur.close()
+        cur.execute("SELECT like_count FROM reviews WHERE id=%s FOR UPDATE", (review_id,))
+        like_count = cur.fetchone()[0]
     return jsonify({"liked": liked, "like_count": like_count})
-
-
-def make_code_email(code):
-    content = f"""
-        <p style="margin:0;">Enter this code in DocoDive to continue resetting your password:</p>
-        <div style="margin:26px 0;padding:20px 12px;border:1px solid #C7D2FE;border-radius:12px;background:{BRAND_LIGHT};
-                    color:#312E81;font:800 34px Arial,Helvetica,sans-serif;letter-spacing:10px;line-height:40px;text-align:center;">
-          {_safe(code)}
-        </div>
-        <p style="margin:0;color:#4B5563;">This code expires in <strong>10 minutes</strong>. Do not share it with anyone.</p>
-    """
-    return _email_layout(
-        "Your DocoDive password reset code is ready.",
-        "Password reset",
-        "Use this security code",
-        content,
-    )
 
 
 def make_reset_link_email(reset_link):
@@ -1264,6 +1248,8 @@ def make_reset_link_email(reset_link):
         <p style="margin:0;">Your code was confirmed. Use the secure link below to choose a new DocoDive password.</p>
         {_email_button(reset_link, "Reset password")}
         {_email_link(reset_link)}
+        <p>If the page asks for a reset key, copy this key from this email only:<br>
+        <strong style="overflow-wrap:anywhere;">{_safe(reset_link.rsplit('#', 1)[1])}</strong></p>
     """
     return _email_layout(
         "Use this secure link to reset your DocoDive password.",
@@ -1300,28 +1286,49 @@ def make_approval_email(title, status, message):
 
 # ================== SITE SETTINGS & OFFICIAL HELPERS ==================
 def get_site_setting(key, default=None):
-    cur = mysql.connection.cursor()
-    cur.execute("SELECT `value` FROM site_settings WHERE `key` = %s", (key,))
-    row = cur.fetchone()
-    cur.close()
+    # Cache both absence and errors only for this request, including auth keys.
+    values = g.setdefault("site_setting_rows", {})
+    errors = g.setdefault("site_setting_errors", {})
+    if key in errors:
+        raise errors[key]
+    if key not in values:
+        cur = None
+        try:
+            cur = mysql.connection.cursor()
+            cur.execute("SELECT `value` FROM site_settings WHERE `key` = %s", (key,))
+            values[key] = cur.fetchone()
+        except Exception as error:
+            errors[key] = error
+            raise
+        finally:
+            if cur is not None:
+                cur.close()
+    row = values[key]
     return row[0] if row else default
 
 
 def set_site_setting(key, value):
     cur = mysql.connection.cursor()
-    cur.execute(
-        "REPLACE INTO site_settings (`key`, `value`) VALUES (%s, %s)", (key, value)
-    )
-    mysql.connection.commit()
-    cur.close()
+    try:
+        cur.execute(
+            "REPLACE INTO site_settings (`key`, `value`) VALUES (%s, %s)", (key, value)
+        )
+        mysql.connection.commit()
+    finally:
+        cur.close()
+    g.setdefault("site_setting_rows", {}).pop(key, None)
+    g.setdefault("site_setting_errors", {}).pop(key, None)
+    if key == "official_user_id":
+        g.pop("official_user_id", None)
+    g.pop("content_" + key, None)
 
 
-# ================== HOME STATS (cached aggregates + recent reviews) ==================
+# ================== HOME STATS (cached aggregates only) ==================
 _HOME_STATS_CACHE = {"ts": None, "data": None}
 
 
 def get_home_stats():
-    """Cached homepage aggregates + recent reviews (5 min TTL)."""
+    """Cache aggregate statistics only. Review content must be read per request."""
     now = datetime.now()
     cache = _HOME_STATS_CACHE
     if cache["ts"] and (now - cache["ts"]).total_seconds() < 300:
@@ -1334,13 +1341,18 @@ def get_home_stats():
 
     cur = mysql.connection.cursor()
 
-    # Real books count
-    cur.execute("SELECT COUNT(*) FROM documents WHERE approved = 1")
+    # Count published PDFs, matching the public catalogue.
+    cur.execute(
+        "SELECT COUNT(*) FROM documents WHERE approved = 1 "
+        "AND COALESCE(status, 'approved') = 'approved' AND COALESCE(resource_type, 'pdf') = 'pdf'"
+    )
     real_books = cur.fetchone()[0] or 0
 
     # Real downloads sum
     cur.execute(
-        "SELECT COALESCE(SUM(download_count), 0) FROM documents WHERE approved = 1"
+        "SELECT COALESCE(SUM(download_count), 0) FROM documents "
+        "WHERE approved = 1 AND COALESCE(status, 'approved') = 'approved' "
+        "AND COALESCE(resource_type, 'pdf') = 'pdf'"
     )
     real_downloads = cur.fetchone()[0] or 0
 
@@ -1359,32 +1371,16 @@ def get_home_stats():
     cur.execute("SELECT COUNT(*) FROM categories")
     total_categories = cur.fetchone()[0] or 0
 
-    # Real reviews count
-    cur.execute(
-        "SELECT COUNT(*) FROM reviews WHERE comment IS NOT NULL AND TRIM(comment) != ''"
-    )
-    real_reviews = cur.fetchone()[0] or 0
-
     cur.close()
 
-    cur = mysql.connection.cursor()
-    try:
-        cur.execute("SELECT r.id,u.username,u.first_name,u.last_name,u.avatar_url,r.rating,r.comment,r.created_at FROM reviews r JOIN users u ON u.id=r.user_id WHERE r.comment IS NOT NULL AND TRIM(r.comment) != '' ORDER BY r.created_at DESC LIMIT 5")
-        recent_reviews = [dict(review_id=r[0], username=r[1], full_name=((r[2] or '')+' '+(r[3] or '')).strip() or r[1], avatar=r[4] or '', rating=r[5], comment=r[6], created_at=r[7]) for r in cur.fetchall()]
-    finally:
-        cur.close()
-
-    from public_presentation import community_display_count, homepage_review_cards
+    from public_presentation import community_display_count
     data = {
         "total_books": BOOKS_BASE + real_books,
         "total_downloads": DOWNLOADS_BASE + real_downloads,
         "total_users": USERS_BASE + real_users,
         "monthly_users": monthly_users,
         "total_categories": total_categories,
-        "total_reviews": real_reviews,
-        "recent_reviews": recent_reviews,
         "community_counter": community_display_count(real_users),
-        "review_cards": homepage_review_cards(recent_reviews),
     }
 
     cache["ts"] = now
@@ -1393,6 +1389,8 @@ def get_home_stats():
 
 
 def is_official_user(user_id):
+    if not user_id:
+        return False
     if not hasattr(g, "official_user_id"):
         g.official_user_id = get_site_setting("official_user_id")
     return bool(g.official_user_id and str(user_id) == str(g.official_user_id))
@@ -1456,10 +1454,15 @@ def studio_content_setting(key):
 
 @app.context_processor
 def inject_common():
-    # Presentation defaults must remain renderable during an error-page response.
-    # Route authorization still uses the original helpers and is not changed here.
+    from flask import g, request
+    from database_resilience import is_public_static_request
+
+    # Optional decoration never starts a connection or retries a failed lookup.
+    if is_public_static_request(request) or not g.get("db_conn") or g.get("db_unavailable"):
+        return dict(current_user_is_official=bool(session.get("reader_is_official")), is_moderator=False, site_content={})
     try:
         official = is_official_user(session.get("user_id", 0))
+        session["reader_is_official"] = official
     except Exception:
         official = False
         app.logger.warning("Official display marker unavailable during page rendering")
@@ -1489,74 +1492,23 @@ def clean_title_extra(title):
 
 
 def extract_cover_from_pdf(pdf_bytes):
-    """Generate cover image from the first page of a PDF. Returns compressed PNG bytes."""
-    try:
-        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-        page = doc.load_page(0)
-        pix = page.get_pixmap(dpi=150)
-        cover_bytes = pix.tobytes("png")
-        doc.close()
-        return compress_image(
-            BytesIO(cover_bytes).getvalue(), max_size=(400, 400), quality=75
-        )
-    except Exception as e:
-        app.logger.error(f"Cover extraction failed: {e}")
-        return None
+    from document_intelligence import generate_pdf_cover
+    return generate_pdf_cover(pdf_bytes)
 
 
-def generate_description(title, category):
-    """Return a long, professional description based on category."""
-    t = title
-    templates = {
-        "Python": f"Unlock the power of Python with '{t}'. This comprehensive guide takes you from basic syntax to advanced concepts like OOP, data analysis with Pandas, web development with Flask/Django, and task automation. Packed with real-world examples and best practices, it's perfect for beginners and experienced coders.",
-        "JavaScript": f"Master JavaScript from the ground up with '{t}'. Explore core language features, DOM manipulation, asynchronous programming, and modern frameworks like React and Node.js.",
-        "Java": f"Dive deep into Java with '{t}'. Covering OOP principles, collections, multithreading, and enterprise frameworks like Spring and Hibernate.",
-        "C / C++": f"Explore the world of C and C++ with '{t}'. From pointers and memory management to STL and modern C++17/20 features.",
-        "Web Development": f"Build stunning, responsive websites with '{t}'. Learn HTML5, CSS3, JavaScript, and popular frameworks like Bootstrap, React, and Angular.",
-        "Data Science": f"Discover the art of data science with '{t}'. Learn data wrangling, visualization, statistical modeling, and ML using Pandas, NumPy, and Scikit-learn.",
-        "Machine Learning": f"Step into the future with '{t}'. From linear regression to deep neural networks, covers supervised/unsupervised learning and deployment.",
-        "Algorithms": f"Sharpen your problem-solving skills with '{t}'. Detailed explanations of sorting, searching, graph algorithms, and dynamic programming.",
-        "Databases": f"Master database design and SQL with '{t}'. Covers relational models, normalization, indexing, and query optimization.",
-        "Cyber Security": f"Defend the digital world with '{t}'. Learn ethical hacking, penetration testing, network security, and cryptography.",
-        "Mobile Apps": f"Create engaging mobile experiences with '{t}'. Covers native Android (Kotlin), iOS (Swift), and Flutter/React Native.",
-        "DevOps": f"Transform your workflow with '{t}'. Learn CI/CD pipelines, Docker, Kubernetes, Terraform, and cloud services.",
-        "Others": f"An in-depth resource covering '{t}'. Packed with theory, practical examples, and expert insights.",
-    }
-    return templates.get(
-        category, f"An in-depth resource covering '{t}' in the field of {category}."
-    )
+def generate_description(title, category, sample_text="", page_count=None):
+    from document_intelligence import build_description
+    return build_description(title, category, sample_text, page_count)
 
 
 def guess_category_from_text(pdf_text):
-    """Guess category using keyword matching on PDF text. Returns best category or 'Others'."""
-    best_category = "Others"
-    best_ratio = 0.0
-    for category, keywords in KEYWORDS.items():
-        hits = sum(1 for kw in keywords if kw in pdf_text)
-        ratio = hits / len(keywords)
-        if ratio > best_ratio:
-            best_ratio = ratio
-            best_category = category
-    if best_ratio < 0.7:
-        best_category = "Others"
-    return best_category
+    from document_intelligence import classify_category
+    return classify_category(sample_text=pdf_text)
 
 
 def guess_category_from_filename(filename):
-    """Fallback: guess category from filename keywords."""
-    name = filename.lower()
-    scores = {}
-    for category, keywords in KEYWORDS.items():
-        hits = sum(1 for kw in keywords if kw in name)
-        ratio = hits / len(keywords)
-        scores[category] = ratio
-    if not scores:
-        return "Others"
-    best_category = max(scores, key=scores.get)
-    best_ratio = scores[best_category]
-    if best_ratio < 0.1:
-        best_category = "Others"
-    return best_category
+    from document_intelligence import classify_category
+    return classify_category(filename=filename)
 
 
 def lazy_trickle(book_id):
@@ -1566,6 +1518,8 @@ def lazy_trickle(book_id):
 
 def extract_r2_key(url):
     """Resolve stored keys/known storage URLs without guessing object filenames."""
+    if url and re.fullmatch(r"/book-cover/[1-9][0-9]*/[^/]+", url):
+        return resolve_r2_key("docodive/private/covers/" + url.rsplit("/", 1)[1])
     return resolve_r2_key(url, public_base=R2_PUBLIC_BASE, bucket=R2_BUCKET,
                           endpoint_url=r2_client.meta.endpoint_url)
 
@@ -1585,6 +1539,7 @@ def get_presigned_url(key, expiration=300):
 @app.route("/user/upload", methods=["GET", "POST"])
 @limiter.limit(AUTH_RATELIMIT)
 def user_upload():
+    from book_pdf_metadata import CONFIG as metadata_config, save_analysis
     if "user_id" not in session:
         return redirect(url_for("user_login"))
 
@@ -1595,13 +1550,6 @@ def user_upload():
                 return jsonify({"error": msg}), 400
             flash(msg, "danger")
             return redirect(url_for("user_upload"))
-        if "pdf_file" not in request.files:
-            msg = "No PDF file selected."
-            if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-                return jsonify({"error": msg}), 400
-            flash(msg, "danger")
-            return redirect(url_for("user_upload"))
-
         file = request.files["pdf_file"]
         if file.filename == "" or not allowed_file(file.filename):
             msg = "Invalid file. Only PDF allowed."
@@ -1610,48 +1558,36 @@ def user_upload():
             flash(msg, "danger")
             return redirect(url_for("user_upload"))
 
-        pdf_bytes = file.read()
-        # ==== NAYA: Server-side size limit ====
-        if len(pdf_bytes) > 500 * 1024 * 1024:  # 500 MB
-            msg = "File too large. Maximum 500 MB allowed."
+        from document_intelligence import analyze_pdf, PDFAnalysisError
+        try:
+            analysis = analyze_pdf(file.stream, file.filename,
+                manual_category=request.form.get("category", "").strip(),
+                include_cover=not bool(request.files.get("cover_image") and request.files["cover_image"].filename))
+        except PDFAnalysisError as error:
+            msg = str(error)
             if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-                return jsonify({"error": msg}), 413
+                return jsonify({"error": msg}), error.status
             flash(msg, "danger")
             return redirect(url_for("user_upload"))
-
-        # ==== NAYA: Magic byte content validation ====
-        if not is_valid_pdf(pdf_bytes):
-            msg = "Invalid PDF content. File is not a real PDF."
-            if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-                return jsonify({"error": msg}), 400
-            flash(msg, "danger")
-            return redirect(url_for("user_upload"))
-
-        reader = PdfReader(io.BytesIO(pdf_bytes))
-        meta = reader.metadata
-        pdf_title = (meta.title or "").strip() if meta else ""
-        author_meta = (meta.author or "").strip() if meta else ""
-
-        raw_name = (
-            pdf_title
-            if pdf_title and pdf_title.lower() != "unknown"
-            else os.path.splitext(file.filename)[0]
-        )
-
-        clean_base = clean_professional_name(raw_name)
-        display_title = clean_base.replace("_", " ").replace(" @DocoDive", "").strip()
-        display_title = clean_title_extra(display_title)
-        if not display_title:
-            display_title = "Untitled"
-
-        author = (
-            author_meta
-            if author_meta and author_meta.lower() != "unknown"
-            else "Unknown"
-        )
-        author = author or "Unknown"
+        display_title, author = analysis.title, analysis.author
+        language = next((value for name, value, _ in analysis.facts if name == "language"), "")
+        category, description = analysis.category, analysis.description
+        clean_base = clean_professional_name(display_title)
 
         cur = mysql.connection.cursor()
+        selected_category = request.form.get("category", "").strip()
+        if selected_category:
+            cur.execute("SELECT level FROM categories WHERE level = %s LIMIT 1", (selected_category,))
+            offered = cur.fetchone()
+            if not offered:
+                cur.close()
+                msg = "Choose a category from the list, or use auto detection."
+                if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+                    return jsonify(error=msg), 400
+                flash(msg, "danger")
+                return redirect(url_for("user_upload"))
+            category = str(offered[0])
+            description = generate_description(display_title, category, analysis.sample_text, analysis.page_count)
         if is_duplicate(display_title, author, cur):
             cur.close()
             msg = "This book already exists in the library."
@@ -1660,47 +1596,6 @@ def user_upload():
             flash(msg, "danger")
             return redirect(url_for("user_upload"))
         cur.close()
-
-        manual_category = request.form.get("category", "").strip()
-        if manual_category:
-            category = manual_category
-        else:
-            pdf_text = ""
-            try:
-                fitz_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-                for i, page in enumerate(fitz_doc):
-                    if i >= 5:
-                        break
-                    pdf_text += page.get_text()
-                fitz_doc.close()
-            except Exception:
-                try:
-                    reader = PdfReader(io.BytesIO(pdf_bytes))
-                    for page in reader.pages[:5]:
-                        extracted = page.extract_text()
-                        if extracted:
-                            pdf_text += extracted
-                except Exception:
-                    pass
-            pdf_text = pdf_text.lower()
-            category = (
-                guess_category_from_text(pdf_text)
-                if pdf_text
-                else guess_category_from_filename(file.filename)
-            )
-
-        description = generate_description(display_title, category)
-
-        try:
-            pdf_key = generate_r2_key("uploads", clean_base, ".pdf")
-            pdf_url = upload_to_r2(pdf_bytes, pdf_key, content_type="application/pdf")
-        except Exception as e:
-            app.logger.error(f"PDF upload failed: {e}")
-            msg = "Failed to upload PDF."
-            if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-                return jsonify({"error": msg}), 500
-            flash(msg, "danger")
-            return redirect(url_for("user_upload"))
 
         cover_bytes = None
         cover_extension = ".png"
@@ -1716,7 +1611,7 @@ def user_upload():
                 flash(msg, "danger")
                 return redirect(url_for("user_upload"))
 
-            cover_bytes = cover_file.read()
+            cover_bytes = cover_file.read(10 * 1024 * 1024 + 1)
             # Original size check (compress se pehle — memory bachao)
             if len(cover_bytes) > 10 * 1024 * 1024:  # 10 MB raw limit
                 msg = "Cover image too large. Maximum 10 MB allowed."
@@ -1735,8 +1630,14 @@ def user_upload():
                 flash(msg, "danger")
                 return redirect(url_for("user_upload"))
 
-            # Ab compress karo (valid image confirmed hai)
-            cover_bytes = compress_image(cover_bytes, max_size=(400, 400), quality=75)
+            try:
+                cover_bytes = compress_image(cover_bytes, max_size=(400, 400), quality=75)
+            except ValueError:
+                msg = "The cover image could not be read. Choose a different image."
+                if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+                    return jsonify({"error": msg}), 400
+                flash(msg, "danger")
+                return redirect(url_for("user_upload"))
 
             # Compressed size check (final)
             if len(cover_bytes) > 2 * 1024 * 1024:
@@ -1745,16 +1646,26 @@ def user_upload():
                     return jsonify({"error": msg}), 400
                 flash(msg, "danger")
                 return redirect(url_for("user_upload"))
-                return redirect(url_for("user_upload"))
-            cover_extension = os.path.splitext(cover_file.filename)[1].lower()
+            cover_extension = ".jpg"  # compress_image encodes JPEG regardless of the input format.
         else:
-            cover_bytes = extract_cover_from_pdf(pdf_bytes)
+            cover_bytes = analysis.cover_bytes
             if not cover_bytes:
                 msg = "Could not generate cover from PDF. Please upload a cover image manually."
                 if request.headers.get("X-Requested-With") == "XMLHttpRequest":
                     return jsonify({"error": msg}), 400
                 flash(msg, "danger")
                 return redirect(url_for("user_upload"))
+
+        try:
+            pdf_key = generate_r2_key("private/uploads", clean_base, ".pdf")
+            pdf_url = upload_book_asset(file.stream, pdf_key, content_type="application/pdf")
+        except Exception:
+            app.logger.warning("Private submission PDF upload failed", exc_info=True)
+            msg = "Book storage is temporarily unavailable. Please try again later."
+            if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+                return jsonify({"error": msg}), 503
+            flash(msg, "danger")
+            return redirect(url_for("user_upload"))
 
         mime_map = {
             ".jpg": "image/jpeg",
@@ -1765,62 +1676,61 @@ def user_upload():
         }
         mime = mime_map.get(cover_extension, "application/octet-stream")
         try:
-            cover_key = generate_r2_key("covers", clean_base, cover_extension)
-            image_url = upload_to_r2(cover_bytes, cover_key, content_type=mime)
-        except Exception as e:
-            app.logger.error(f"Cover upload failed: {e}")
+            cover_key = generate_r2_key("private/covers", clean_base, cover_extension)
+            upload_book_asset(cover_bytes, cover_key, content_type=mime)
+        except Exception:
+            delete_from_r2(pdf_key)
+            app.logger.warning("Private submission cover upload failed", exc_info=True)
             msg = "Failed to upload cover image."
             if request.headers.get("X-Requested-With") == "XMLHttpRequest":
                 return jsonify({"error": msg}), 500
             flash(msg, "danger")
             return redirect(url_for("user_upload"))
 
-        cur = mysql.connection.cursor()
-        cur.execute("SELECT id FROM categories WHERE level = %s", (category,))
-        cat = cur.fetchone()
-        if not cat:
-            cur.execute("INSERT INTO categories (level) VALUES (%s)", (category,))
-            cat_id = cur.lastrowid
-        else:
-            cat_id = cat[0]
+        committing = False
+        try:
+            with app.extensions["account_store"].transaction() as cur:
+                cur.execute("SELECT id FROM categories WHERE level = %s", (category,))
+                cat = cur.fetchone()
+                if not cat:
+                    cur.execute("INSERT INTO categories (level) VALUES (%s)", (category,))
+                cat_id = cat[0] if cat else cur.lastrowid
+                new_slug = unique_slug(slugify(display_title), cur)
+                cur.execute(
+                    "INSERT INTO documents (category_id,title,telegram_link,author,description,image_url,language,"
+                    "slug,approved,uploaded_by,download_count,view_count,status) "
+                    "VALUES (%s,%s,%s,%s,%s,'',%s,%s,0,%s,0,0,'pending')",
+                    (cat_id, display_title, pdf_url, author, description, language, new_slug, session["user_id"]),
+                )
+                book_id = cur.lastrowid
+                cur.execute("UPDATE documents SET image_url=%s WHERE id=%s",
+                            (url_for("book_cover", book_id=book_id, filename=cover_key.rsplit("/", 1)[1]), book_id))
+                if app.config.get(metadata_config):
+                    save_analysis(cur, book_id, pdf_url, analysis,
+                                  cover_source="generated" if cover_extension == ".png" else "uploaded",
+                                  canonical={"category": "selected" if selected_category else "suggested"})
+                committing = True
+        except Exception as error:
+            if not committing:
+                for key in (pdf_key, cover_key):
+                    delete_from_r2(key)
+            app.logger.warning("Reader book submission could not be confirmed: %s", type(error).__name__)
+            msg = "The submission could not be confirmed. Check Your Uploads before retrying."
+            if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+                return jsonify(error=msg), 503
+            flash(msg, "danger")
+            return redirect(url_for("user_upload"))
 
-        dl_count = random.randint(1000, 3000)
-        vw_count = random.randint(2000, 5000)
-
-        new_slug = unique_slug(slugify(display_title), cur)
-        cur.execute(
-            """
-            INSERT INTO documents (category_id, title, telegram_link, author, description, image_url, language, slug, approved, uploaded_by, download_count, view_count)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 0, %s, %s, %s)
-        """,
-            (
-                cat_id,
-                display_title,
-                pdf_url,
-                author,
-                description,
-                image_url,
-                "English",
-                new_slug,
-                session["user_id"],
-                dl_count,
-                vw_count,
-            ),
-        )
-        mysql.connection.commit()
-        cur.close()
-
-        award_points(session["user_id"], 10, action="upload")
-
-        html_notification = make_upload_notification_email(
-            display_title, author, category
-        )
-        send_email_notification(
-            "New PDF Uploaded by User - Pending Approval",
-            app.config["ADMIN_NOTIFICATION_EMAIL"],
-            f"A new book '{display_title}' by {author} has been uploaded by a user and is waiting for approval.",
-            html_body=html_notification,
-        )
+        try:
+            award_points(session["user_id"], 10, action="upload")
+            send_email_notification(
+                "New PDF Uploaded by User - Pending Approval",
+                app.config["ADMIN_NOTIFICATION_EMAIL"],
+                f"A new book '{display_title}' by {author} has been uploaded by a user and is waiting for approval.",
+                html_body=make_upload_notification_email(display_title, author, category),
+            )
+        except Exception:
+            app.logger.warning("Reader upload saved but a follow-up failed for book %s", book_id, exc_info=True)
 
         if request.headers.get("X-Requested-With") == "XMLHttpRequest":
             return jsonify(
@@ -1847,16 +1757,52 @@ def user_upload():
 def user_uploads():
     if "user_id" not in session:
         return jsonify({"error": "Unauthorized"}), 401
-    user_id = session["user_id"]
+    try:
+        page = int(request.args.get("page", "1"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Choose a valid upload history page."}), 400
+    if page < 1:
+        return jsonify({"error": "Choose a valid upload history page."}), 400
+    _, history = _owned_upload_page(session["user_id"], page, request.args.get("status"))
+    return jsonify(history)
+
+
+@app.get("/user/contributions")
+@limiter.limit(PUBLIC_RATELIMIT)
+def reader_contributions():
+    user_id = session.get("user_id")
+    if not user_id:
+        return redirect(url_for("user_login"))
+    page = max(1, request.args.get("page", 1, type=int))
+    status, history = _owned_upload_page(user_id, page, request.args.get("status"))
+    return render_template("user/contributions.html", status=status, **history)
+
+
+def _owned_upload_page(user_id, page, status):
+    per_page = 5
+    statuses = ("pending", "approved", "rejected")
+    if status not in statuses:
+        status = "all"
     cur = mysql.connection.cursor()
-    cur.execute(
-        "SELECT id, title, author, status, created_at FROM documents WHERE uploaded_by = %s ORDER BY created_at DESC",
-        (user_id,),
-    )
-    books = cur.fetchall()
-    cur.close()
-    return jsonify(
-        [
+    try:
+        cur.execute("SELECT COUNT(*), status FROM documents WHERE uploaded_by = %s GROUP BY status", (user_id,))
+        counts_by_status = {stored_status: count for count, stored_status in cur.fetchall()}
+        counts = {key: counts_by_status.get(key, 0) for key in statuses}
+        counts["all"] = sum(counts_by_status.values())
+        total = counts[status]
+        pages = max(1, (total + per_page - 1) // per_page)
+        page = min(page, pages)
+        status_clause, status_params = (" AND status = %s", (status,)) if status != "all" else ("", ())
+        cur.execute(
+            "SELECT id, title, author, status, created_at FROM documents WHERE uploaded_by = %s"
+            f"{status_clause} ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s",
+            (user_id, *status_params, per_page, (page - 1) * per_page),
+        )
+        books = cur.fetchall()
+    finally:
+        cur.close()
+    return status, dict(
+        uploads=[
             {
                 "id": b[0],
                 "title": b[1],
@@ -1865,7 +1811,12 @@ def user_uploads():
                 "created_at": str(b[4]),
             }
             for b in books
-        ]
+        ],
+        total=total,
+        page=page,
+        pages=pages,
+        per_page=per_page,
+        counts=counts,
     )
 
 
@@ -2115,132 +2066,99 @@ def check_availability():
     return jsonify({"error": "Invalid field"}), 400
 
 
-# -------------------- FORGOT PASSWORD (AJAX) --------------------
+# -------------------- READER PASSWORD RECOVERY --------------------
+def _recovery_response(template, error, status):
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return jsonify(error=error), status
+    return render_template("user/" + template, error=error), status
+
+
 @app.route("/forgot-password", methods=["GET", "POST"])
 @limiter.limit(AUTH_RATELIMIT)
 def forgot_password():
-    if request.method == "POST":
-        email = request.form.get("email", "").strip()
-        if not email:
-            if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-                return jsonify({"error": "Please enter your email."}), 400
-            flash("Please enter your email.", "danger")
-            return redirect(url_for("forgot_password"))
+    if request.method == "GET":
+        return render_template("user/forgot_password.html")
+    email = request.form.get("email", "").strip()
+    if len(email) > 254 or not is_valid_email(email):
+        return _recovery_response("forgot_password.html", "Enter a valid email address.", 400)
+    try:
+        recovery_origin(app.config.get("PUBLIC_SITE_URL"), production=IS_PRODUCTION)
+    except ValueError:
+        return _recovery_response("forgot_password.html", "Password recovery is temporarily unavailable.", 503)
 
-        cur = mysql.connection.cursor()
-        cur.execute("SELECT id FROM users WHERE email = %s", (email,))
-        user = cur.fetchone()
-        cur.close()
-        if not user:
-            if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-                return jsonify({"error": "No account found with that email."}), 404
-            flash("No account found with that email.", "danger")
-            return redirect(url_for("forgot_password"))
-
-        code = f"{random.randint(1000, 9999)}"
-        expires = datetime.now() + timedelta(minutes=10)
-        cur = mysql.connection.cursor()
-        cur.execute("DELETE FROM password_resets WHERE email = %s", (email,))
-        cur.execute(
-            "INSERT INTO password_resets (email, code, expires_at) VALUES (%s, %s, %s)",
-            (email, code, expires),
-        )
-        mysql.connection.commit()
-        cur.close()
-
-        html_body = make_code_email(code)
-        send_email_notification(
-            "Password Reset Code - DocoDive",
-            email,
-            f"Your DocoDive password reset code is {code}. It expires in 10 minutes. Do not share it.",
-            html_body=html_body,
-        )
-
-        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-            return jsonify(
-                {"success": True, "message": "Verification code sent to your email."}
-            )
-        flash("A verification code has been sent to your email.", "success")
-        return redirect(url_for("verify_code", email=email))
-
-    return render_template("user/forgot_password.html")
+    browser = session.get("reader_recovery_browser") or secrets.token_hex(32)
+    session["reader_recovery_browser"] = browser
+    try:
+        app.extensions["reader_recovery"].start(email, browser, request.remote_addr or "unknown")
+    except AuthError as error:
+        return _recovery_response("forgot_password.html", str(error), error.status)
+    except (DatabaseUnavailable, mysql_connector_module.Error):
+        # Account-specific write errors must not change the public response.
+        app.logger.warning("Reader recovery issuance unavailable")
+    session["reader_recovery_email"] = email
+    message = "If this address is eligible, check your inbox for a recovery code. Allow a minute between requests."
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return jsonify(success=True, message=message)
+    return redirect(url_for("verify_code"), code=303)
 
 
 @app.route("/verify-code", methods=["GET", "POST"])
 @limiter.limit(AUTH_RATELIMIT)
 def verify_code():
-    if request.method == "GET":
-        email = request.args.get("email", "").strip()
-        if not email or len(email) > 254 or "@" not in email:
-            return redirect(url_for("forgot_password"))
-        return render_template("user/verify_code.html", email=email)
-
-    email = request.form.get("email", "").strip()
-    code = request.form.get("code", "").strip()
-
-    cur = mysql.connection.cursor()
-    cur.execute(
-        "SELECT id, email, code, expires_at FROM password_resets WHERE email = %s AND code = %s",
-        (email, code),
-    )
-    row = cur.fetchone()
-    if not row or row[3] < datetime.now():
-        cur.close()
-        if request.headers.get("X-Requested-With") != "XMLHttpRequest":
-            return render_template("user/verify_code.html", email=email, error="This code is invalid or has expired. Request a new code if needed."), 400
-        return jsonify({"error": "Invalid or expired code."}), 400
-
-    token = secrets.token_urlsafe(32)
-    new_expires = datetime.now() + timedelta(minutes=30)
-    cur.execute(
-        "UPDATE password_resets SET token = %s, code = NULL, expires_at = %s WHERE id = %s",
-        (token, new_expires, row[0]),
-    )
-    mysql.connection.commit()
-    cur.close()
-
-    reset_link = url_for("reset_password", token=token, _external=True)
-    html_body = make_reset_link_email(reset_link)
-    delivered = send_email_notification(
-        "Reset Your Password - DocoDive",
-        email,
-        f"Use this link to reset your DocoDive password (valid for 30 minutes): {reset_link}",
-        html_body=html_body,
-    )
-    if not delivered:
-        message = "The reset email could not be delivered. Please request a new recovery code and try again."
+    email, browser = session.get("reader_recovery_email"), session.get("reader_recovery_browser")
+    if not email or not browser:
         if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-            return jsonify({"error": message}), 503
-        return render_template("user/verify_code.html", email=email, error=message), 503
+            return jsonify(error="Start password recovery again in this browser."), 400
+        return redirect(url_for("forgot_password"))
+    if request.method == "GET":
+        return render_template("user/verify_code.html")
+    try:
+        origin = recovery_origin(app.config.get("PUBLIC_SITE_URL"), production=IS_PRODUCTION)
+    except ValueError:
+        return _recovery_response("verify_code.html", "Password recovery is temporarily unavailable.", 503)
+    try:
+        app.extensions["reader_recovery"].verify(
+            email, browser, request.form.get("code", "").strip(), request.remote_addr or "unknown",
+            link_for=lambda token: origin + url_for("reset_password", _external=False) + "#" + token,
+            render_mail=make_reset_link_email,
+        )
+    except AuthError as error:
+        return _recovery_response("verify_code.html", str(error), error.status)
+    except (DatabaseUnavailable, mysql_connector_module.Error):
+        return _recovery_response("verify_code.html", "Password recovery is temporarily unavailable. Try again shortly.", 503)
+    session.pop("reader_recovery_email", None)
     if request.headers.get("X-Requested-With") != "XMLHttpRequest":
         return render_template("user/password_recovery_sent.html")
-    return jsonify(
-        {
-            "success": True,
-            "message": "A password reset link has been sent to your email.",
-        }
-    )
+    return jsonify(success=True, message="A password reset link has been sent to your email.")
+
+
+@app.route("/reset-password", methods=["GET", "POST"])
+@limiter.limit(AUTH_RATELIMIT)
+def reset_password():
+    if request.method == "POST":
+        try:
+            app.extensions["reader_settings"].reset_password(
+                request.form.get("reset_key", "").strip(), request.form.get("password", ""),
+                request.form.get("confirm_password", ""),
+            )
+        except AuthError as error:
+            return _recovery_response("reset_password.html", str(error), error.status)
+        except (DatabaseUnavailable, mysql_connector_module.Error):
+            return _recovery_response("reset_password.html", "Password recovery is temporarily unavailable. Try again shortly.", 503)
+        is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        session.clear()
+        flash("Password updated. All sessions have been signed out. Please sign in.", "success")
+        if is_ajax:
+            return jsonify(success=True, url=url_for("user_login"))
+        return redirect(url_for("user_login"), code=303)
+    return render_template("user/reset_password.html")
 
 
 @app.route("/reset-password/<token>", methods=["GET", "POST"])
 @limiter.limit(AUTH_RATELIMIT)
-def reset_password(token):
-    from studio_auth import AuthError
-
-    settings = app.extensions["reader_settings"]
-    if not settings.reset_available(token):
-        flash("Invalid or expired reset link.", "danger")
-        return redirect(url_for("forgot_password"))
-    if request.method == "POST":
-        try:
-            settings.reset_password(token, request.form.get("password", ""), request.form.get("confirm_password", ""))
-        except AuthError as error:
-            flash(str(error), "danger")
-            return render_template("user/reset_password.html", token=token), error.status
-        session.clear()
-        flash("Password updated. All sessions have been signed out. Please sign in.", "success")
-        return redirect(url_for("user_login"))
-    return render_template("user/reset_password.html", token=token)
+def legacy_reset_password(token):
+    flash("This reset link has expired. Request a new recovery code.", "warning")
+    return redirect(url_for("forgot_password"), code=303)
 
 
 # -------------------- BREVO WEBHOOK --------------------
@@ -2255,7 +2173,7 @@ def brevo_webhook():
     data = request.get_json()
     if not data:
         return "", 400
-    app.logger.info("Brevo webhook event: %s", json.dumps(data))
+    app.logger.info("Brevo webhook event received")
     return jsonify({"status": "received"}), 200
 
 
@@ -2481,45 +2399,19 @@ def unauthorized(e):
 
 @app.errorhandler(403)
 def forbidden(e):
+    if request.endpoint == "team.accept_invite" and request.method == "POST":
+        return render_template(
+            "team/error.html",
+            message="The invitation form could not be verified. Reopen the invitation and try again.",
+            retry_invitation=True,
+        ), 403
     return render_template("user/403.html"), 403
 
 
 @app.errorhandler(404)
 def not_found(e):
-    trending_books = []
-    try:
-        cur = mysql.connection.cursor()
-        cur.execute("""
-            SELECT d.id, d.title, d.author, c.level, d.image_url, d.telegram_link,
-                   COALESCE(d.download_count, 0) as download_count,
-                   COALESCE(d.view_count, 0) as view_count,
-                   d.slug
-            FROM documents d
-            JOIN categories c ON d.category_id = c.id
-            WHERE d.approved = 1
-            ORDER BY d.download_count DESC
-            LIMIT 6
-        """)
-        rows = cur.fetchall()
-        cur.close()
-        for r in rows:
-            trending_books.append(
-                {
-                    "id": r[0],
-                    "title": r[1],
-                    "author": r[2],
-                    "level": r[3],
-                    "image_url": r[4],
-                    "link": r[5],
-                    "download_count": r[6] or 0,
-                    "view_count": r[7] or 0,
-                    "slug": r[8],
-                }
-            )
-    except Exception as e:
-        app.logger.error(f"404 trending fetch failed: {e}")
-
-    return render_template("user/404.html", trending_books=trending_books), 404
+    # A missing URL must not trigger a database lookup for recommendations.
+    return render_template("user/404.html", trending_books=[]), 404
 
 
 @app.errorhandler(429)
@@ -2535,6 +2427,33 @@ def internal_error(e):
 @app.errorhandler(503)
 def service_unavailable(e):
     return render_template("user/503.html"), 503
+
+
+@app.errorhandler(DatabaseUnavailable)
+def database_unavailable(error):
+    from flask import g
+
+    g.db_unavailable = True
+    headers = {"Retry-After": "15", "Cache-Control": "private, no-store"}
+    message = "Live library and account services are temporarily unavailable. Please try again shortly."
+    if (request.path.startswith("/api/") or request.is_json
+            or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+            or request.accept_mimetypes.best == "application/json"):
+        return jsonify(error=message, code="database_unavailable"), 503, headers
+    return render_template("user/database_unavailable.html"), 503, headers
+
+
+@app.errorhandler(mysql_connector_module.Error)
+def database_connector_error(error):
+    # SQL/data bugs retain a 500; network/driver timeouts have an honest 503.
+    connection_errors = {
+        "InterfaceError", "OperationalError", "PoolError", "ReadTimeoutError", "WriteTimeoutError"
+    }
+    if (type(error).__name__ in connection_errors
+            or getattr(error, "errno", None) in {1040, 1042, 1053, 1205, 2002, 2003, 2006, 2013, 2055}):
+        return database_unavailable(error)
+    app.logger.error("A database operation failed; no success response was issued.")
+    return internal_error(error)
 
 
 # Learning data lives in a configuration-free module.
@@ -2658,9 +2577,86 @@ def slug_to_category_name(slug, cursor):
 app.jinja_env.filters["slugify"] = category_to_slug
 
 
+def _reader_book_recommendations(user_id, popular_fallback=False):
+    if not user_id and not popular_fallback:
+        return [], False
+
+    cursor = mysql.connection.cursor()
+    try:
+        categories = []
+        if user_id:
+            cursor.execute(
+                """
+                SELECT d.category_id FROM favorites f JOIN documents d ON f.book_id = d.id
+                    WHERE f.user_id = %s
+                        AND d.approved = 1 AND COALESCE(d.resource_type, 'pdf') = 'pdf'
+                        AND COALESCE(d.status, 'approved') = 'approved'
+                UNION
+                SELECT d.category_id FROM download_history h JOIN documents d ON h.book_id = d.id
+                    WHERE h.user_id = %s
+                        AND d.approved = 1 AND COALESCE(d.resource_type, 'pdf') = 'pdf'
+                        AND COALESCE(d.status, 'approved') = 'approved'
+                """,
+                (user_id, user_id),
+            )
+            categories = [row[0] for row in cursor.fetchall() if row[0] is not None]
+        if not categories and not popular_fallback:
+            return [], False
+
+        category_filter = ""
+        if categories:
+            category_filter = " AND d.category_id IN (" + ",".join(["%s"] * len(categories)) + ")"
+        order = "d.created_at DESC, d.id DESC" if categories else "d.download_count DESC, d.id DESC"
+        cursor.execute(
+            f"""
+            SELECT d.id, d.title, d.author, c.level, d.image_url, d.telegram_link,
+                   COALESCE(d.download_count, 0), COALESCE(d.view_count, 0),
+                   COALESCE(scores.avg_rating, 0), d.slug, d.description,
+                   COALESCE(scores.rating_count, 0)
+            FROM documents d JOIN categories c ON d.category_id = c.id
+            LEFT JOIN (SELECT book_id, AVG(rating) AS avg_rating, COUNT(rating) AS rating_count
+                       FROM reviews GROUP BY book_id) scores
+                ON d.id = scores.book_id
+            WHERE d.approved = 1 AND COALESCE(d.resource_type, 'pdf') = 'pdf'
+                AND COALESCE(d.status, 'approved') = 'approved'{category_filter}
+            ORDER BY {order} LIMIT 10
+            """,
+            tuple(categories),
+        )
+        books = [dict(id=book_id, title=title, author=author, level=level, image_url=cover,
+                      link=link, download_count=downloads, view_count=views,
+                      avg_rating=round(float(rating), 1), slug=slug,
+                      description=description, rating_count=rating_count)
+                 for (book_id, title, author, level, cover, link, downloads, views,
+                      rating, slug, description, rating_count) in cursor.fetchall()]
+        return books, bool(categories and books)
+    finally:
+        cursor.close()
+
+
+@app.get("/recommendations")
+@limiter.limit(PUBLIC_RATELIMIT)
+def reader_recommendations():
+    view = request.args.get("view", "all")
+    if view not in ("all", "books", "learning", "practice"):
+        view = "all"
+    books, personalized = ([], False)
+    if view in ("all", "books"):
+        books, personalized = _reader_book_recommendations(session.get("user_id"), popular_fallback=True)
+    lesson_ids = {
+        "beginner": [lesson["id"] for lesson in PYTHON_BEGINNER_LESSONS],
+        "intermediate": [lesson["id"] for lesson in PYTHON_INTERMEDIATE_LESSONS],
+        "advanced": [lesson["id"] for lesson in PYTHON_ADVANCED_LESSONS],
+    } if view in ("all", "learning") else {}
+    return render_template("user/recommendations.html", books=books, personalized=personalized,
+                           view=view, learning_modules=GENERIC_MODULES, lesson_ids=lesson_ids)
+
+
 # ================== PUBLIC ROUTES (Home) ==================
 @app.route("/")
 def home():
+    from public_presentation import homepage_recent_reviews
+
     search_query = request.args.get("search_query", "").strip()
     category = request.args.get("category", "").strip()
     author_filter = request.args.get("author", "").strip()
@@ -2683,7 +2679,11 @@ def home():
     offset = (page - 1) * per_page
 
     cur = mysql.connection.cursor()
-    conditions = ["d.approved = 1", "COALESCE(d.resource_type, 'pdf') = 'pdf'"]
+    conditions = [
+        "d.approved = 1",
+        "COALESCE(d.status, 'approved') = 'approved'",
+        "COALESCE(d.resource_type, 'pdf') = 'pdf'",
+    ]
     params = []
     if search_query:
         conditions.append("(d.title LIKE %s OR d.author LIKE %s)")
@@ -2708,52 +2708,57 @@ def home():
         page = total_pages
         offset = (page - 1) * per_page
 
-    books_query = f"""
+    books_query = """
         SELECT d.id, d.title, c.level, d.telegram_link, d.author, d.description, d.image_url, d.language,
                COALESCE(d.download_count, 0) as download_count,
                COALESCE(d.view_count, 0) as view_count,
                COALESCE(avg_r.avg_rating, 0) as avg_rating,
-               d.slug
+               d.slug, COALESCE(avg_r.rating_count, 0)
         FROM documents d
         JOIN categories c ON d.category_id = c.id
         LEFT JOIN (
-            SELECT book_id, AVG(rating) as avg_rating FROM reviews GROUP BY book_id
+            SELECT book_id, AVG(rating) as avg_rating, COUNT(rating) AS rating_count
+            FROM reviews GROUP BY book_id
         ) avg_r ON d.id = avg_r.book_id
-        WHERE {where_clause} ORDER BY d.id DESC LIMIT %s OFFSET %s
     """
-    cur.execute(books_query, params + [per_page, offset])
+    cur.execute(f"{books_query} WHERE {where_clause} ORDER BY d.id DESC LIMIT %s OFFSET %s",
+                params + [per_page, offset])
     books_data = cur.fetchall()
+
+    show_home_sections = not any((search_query, category, author_filter, lang_filter)) and page == 1
+    arrivals_data = []
+    if show_home_sections:
+        recent_since = datetime.now(timezone.utc).date() - timedelta(days=29)
+        cur.execute(f"""{books_query} WHERE {where_clause} AND d.created_at >= %s
+                        ORDER BY d.created_at DESC, d.id DESC LIMIT 8""",
+                    params + [recent_since.isoformat()])
+        arrivals_data = cur.fetchall()
 
     cur.execute("""
         SELECT c.id, c.level, COUNT(d.id) AS total
-        FROM categories c LEFT JOIN documents d ON c.id = d.category_id AND d.approved = 1 AND COALESCE(d.resource_type, 'pdf') = 'pdf'
+        FROM categories c LEFT JOIN documents d ON c.id = d.category_id AND d.approved = 1
+          AND COALESCE(d.status, 'approved') = 'approved' AND COALESCE(d.resource_type, 'pdf') = 'pdf'
         GROUP BY c.id ORDER BY c.id
     """)
     cat_data = cur.fetchall()
+    recent_reviews = homepage_recent_reviews(cur) if show_home_sections else []
     cur.close()
 
-    real_pdfs = [
-        {
-            "id": r[0],
-            "title": r[1],
-            "level": r[2],
-            "link": r[3],
-            "author": r[4],
-            "description": r[5],
-            "image_url": r[6],
-            "language": r[7],
-            "download_count": r[8] or 0,
-            "view_count": r[9] or 0,
-            "avg_rating": round(float(r[10]), 1) if r[10] else 0,
-            "slug": r[11],
-        }
-        for r in books_data
-    ]
+    def public_books(rows):
+        return [
+            dict(id=book_id, title=title, level=level, link=link, author=author,
+                 description=description, image_url=cover, language=language,
+                 download_count=downloads, view_count=views,
+                 avg_rating=round(float(rating), 1), slug=slug, rating_count=rating_count)
+            for (book_id, title, level, link, author, description, cover, language,
+                 downloads, views, rating, slug, rating_count) in rows
+        ]
+    real_pdfs = public_books(books_data)
     categories = [{"id": r[0], "level": r[1], "count": r[2]} for r in cat_data]
 
     home_stats = get_home_stats()
 
-    featured_book = get_book_of_the_day()
+    featured_book = get_book_of_the_day() if show_home_sections else None
 
     streak = longest = 0
     user_downloads = user_favorites = user_reviews = 0
@@ -2780,56 +2785,8 @@ def home():
             cur.close()
 
     recommended_books = []
-    if "user_id" in session:
-        uid = session["user_id"]
-        cur = mysql.connection.cursor()
-        cur.execute(
-            """
-            SELECT DISTINCT d.category_id FROM favorites f
-            JOIN documents d ON f.book_id = d.id WHERE f.user_id = %s
-            UNION
-            SELECT DISTINCT d.category_id FROM download_history h
-            JOIN documents d ON h.book_id = d.id WHERE h.user_id = %s
-        """,
-            (uid, uid),
-        )
-        cat_ids = [row[0] for row in cur.fetchall()]
-        if cat_ids:
-            placeholders = ",".join(["%s"] * len(cat_ids))
-            cur.execute(
-                f"""
-                SELECT d.id, d.title, d.author, c.level, d.image_url, d.telegram_link,
-                       COALESCE(d.download_count, 0) as download_count,
-                       COALESCE(d.view_count, 0) as view_count,
-                       COALESCE(avg_r.avg_rating, 0) as avg_rating,
-                       d.slug
-                FROM documents d
-                JOIN categories c ON d.category_id = c.id
-                LEFT JOIN (
-                    SELECT book_id, AVG(rating) as avg_rating FROM reviews GROUP BY book_id
-                ) avg_r ON d.id = avg_r.book_id
-                WHERE d.approved = 1 AND d.category_id IN ({placeholders})
-                ORDER BY d.created_at DESC LIMIT 10
-            """,
-                cat_ids,
-            )
-            rec_rows = cur.fetchall()
-            for r in rec_rows:
-                recommended_books.append(
-                    {
-                        "id": r[0],
-                        "title": r[1],
-                        "author": r[2],
-                        "level": r[3],
-                        "image_url": r[4],
-                        "link": r[5],
-                        "download_count": r[6] or 0,
-                        "view_count": r[7] or 0,
-                        "avg_rating": round(float(r[8]), 1) if r[8] else 0,
-                        "slug": r[9],
-                    }
-                )
-        cur.close()
+    if show_home_sections:
+        recommended_books, _ = _reader_book_recommendations(session.get("user_id"), popular_fallback=True)
 
     return render_template(
         "user/index.html",
@@ -2845,15 +2802,14 @@ def home():
         streak=streak,
         longest=longest,
         recommended_books=recommended_books,
+        new_arrivals=public_books(arrivals_data),
         total_books=home_stats["total_books"],
         total_downloads=home_stats["total_downloads"],
         total_users=home_stats["total_users"],
         monthly_users=home_stats["monthly_users"],
         total_categories=home_stats["total_categories"],
-        recent_reviews=home_stats["recent_reviews"],
+        recent_reviews=recent_reviews,
         community_counter=home_stats["community_counter"],
-        review_cards=home_stats["review_cards"],
-        total_reviews=home_stats["total_reviews"],
         user_downloads=user_downloads,
         user_favorites=user_favorites,
         user_reviews=user_reviews,
@@ -2861,12 +2817,38 @@ def home():
 
 
 # ================== LEARNING HUBS (Category Pages) ==================
+@app.route("/learn")
+def learning_directory():
+    """Discover existing learning subjects without a hidden navigation menu."""
+    from database_resilience import DatabaseUnavailable, SUBJECTS
+    from mysql.connector.errors import InterfaceError, OperationalError, ReadTimeoutError, WriteTimeoutError
+
+    cur = None
+    try:
+        cur = mysql.connection.cursor()
+        cur.execute("SELECT level FROM categories ORDER BY level")
+        subjects = [dict(name=row[0], slug=category_to_slug(row[0])) for row in cur.fetchall()]
+    except (DatabaseUnavailable, InterfaceError, OperationalError, ReadTimeoutError, WriteTimeoutError):
+        subjects = [dict(name=name, slug=slug) for slug, name in SUBJECTS.items()]
+    finally:
+        if cur is not None:
+            cur.close()
+    return render_template("user/learning_directory.html", subjects=subjects)
+
+
 @app.route("/learn/<category_slug>")
 def learning_hub(category_slug):
     ensure_default_categories()
     page = max(1, request.args.get("page", 1, type=int))
     per_page = 24
     offset = (page - 1) * per_page
+    sort, order_clause = _public_book_sort(request.args.get("sort"), "downloads")
+    resource_format = request.args.get("format", "")
+    if resource_format not in ("pdf", "link"):
+        resource_format = ""
+    min_rating = request.args.get("min_rating", 0, type=int)
+    if not 1 <= min_rating <= 5:
+        min_rating = 0
 
     cur = mysql.connection.cursor()
     category_name = slug_to_category_name(category_slug, cur)
@@ -2877,14 +2859,28 @@ def learning_hub(category_slug):
 
     cur.execute(
         """
-        SELECT COUNT(*)
+        SELECT COUNT(*), COALESCE(SUM(d.download_count), 0),
+               COALESCE(SUM(CASE WHEN COALESCE(d.resource_type, 'pdf') = 'pdf' THEN 1 ELSE 0 END), 0),
+               COALESCE(SUM(CASE WHEN d.resource_type = 'link' THEN 1 ELSE 0 END), 0)
         FROM documents d
         JOIN categories c ON d.category_id = c.id
-        WHERE c.level = %s AND d.approved = 1
+        WHERE c.level = %s AND d.approved = 1 AND COALESCE(d.status, 'approved') = 'approved'
     """,
         (category_name,),
     )
-    total_books = cur.fetchone()[0]
+    hub_book_total, total_downloads, pdf_count, link_count = map(int, cur.fetchone())
+    total_books = hub_book_total
+    where = "c.level = %s AND d.approved = 1 AND COALESCE(d.status, 'approved') = 'approved'"
+    params = [category_name]
+    if resource_format:
+        where += " AND COALESCE(d.resource_type, 'pdf') = %s"
+        params.append(resource_format)
+    if min_rating:
+        where += " AND d.id IN (SELECT book_id FROM reviews GROUP BY book_id HAVING AVG(rating) >= %s)"
+        params.append(min_rating)
+    if resource_format or min_rating:
+        cur.execute(f"SELECT COUNT(*) FROM documents d JOIN categories c ON d.category_id = c.id WHERE {where}", params)
+        total_books = cur.fetchone()[0]
 
     total_pages = max(1, (total_books + per_page - 1) // per_page)
     if page > total_pages:
@@ -2892,7 +2888,7 @@ def learning_hub(category_slug):
         offset = (page - 1) * per_page
 
     cur.execute(
-        """
+        f"""
         SELECT d.id, d.title, d.author, d.image_url, d.telegram_link,
                COALESCE(d.download_count, 0) AS download_count,
                COALESCE(d.view_count, 0) AS view_count,
@@ -2906,29 +2902,19 @@ def learning_hub(category_slug):
             FROM reviews
             GROUP BY book_id
         ) avg_r ON d.id = avg_r.book_id
-        WHERE c.level = %s AND d.approved = 1
-        ORDER BY d.download_count DESC
+        WHERE {where}
+        ORDER BY {order_clause}
         LIMIT %s OFFSET %s
     """,
-        (category_name, per_page, offset),
+        (*params, per_page, offset),
     )
     rows = cur.fetchall()
-
-    cur.execute(
-        """
-        SELECT COALESCE(SUM(d.download_count), 0)
-        FROM documents d
-        JOIN categories c ON d.category_id = c.id
-        WHERE c.level = %s AND d.approved = 1
-    """,
-        (category_name,),
-    )
-    total_downloads = cur.fetchone()[0]
 
     cur.execute("""
         SELECT c.level, COUNT(d.id) AS total
         FROM categories c
         LEFT JOIN documents d ON c.id = d.category_id AND d.approved = 1 AND COALESCE(d.resource_type, 'pdf') = 'pdf'
+            AND COALESCE(d.status, 'approved') = 'approved'
         GROUP BY c.id, c.level
         HAVING total > 0
         ORDER BY total DESC
@@ -2983,6 +2969,11 @@ def learning_hub(category_slug):
         total_downloads=total_downloads,
         page=page,
         total_pages=total_pages,
+        sort=sort,
+        hub_book_total=hub_book_total,
+        resource_totals={"pdf": pdf_count, "link": link_count},
+        resource_format=resource_format,
+        min_rating=min_rating,
         all_categories=all_categories,
         category_modules=modules,
         hub_content=hub_content,
@@ -3003,6 +2994,164 @@ def python_practice():
 
 
 # ================== ALL BOOKS (Browse Everything) ==================
+def _public_book_sort(sort, default="latest"):
+    sorts = {
+        "latest": "d.created_at DESC, d.id DESC",
+        "downloads": "d.download_count DESC, d.id DESC",
+        "views": "d.view_count DESC, d.id DESC",
+        "rating": "avg_r.avg_rating DESC, d.id DESC",
+    }
+    value = sort if sort in sorts else default
+    return value, sorts[value]
+
+
+def _catalog_text_filter(query):
+    match = f"%{query}%"
+    return "(d.title LIKE %s OR d.author LIKE %s OR d.description LIKE %s)", (match, match, match)
+
+
+def _catalog_categories(cursor, query="", *, upload_period=(), require_published=False):
+    upload_filter = "AND d.created_at >= %s AND d.created_at < %s" if upload_period else ""
+    status_filter = "AND COALESCE(d.status, 'approved') = 'approved'" if require_published else ""
+    cursor.execute(
+        f"""
+        SELECT c.level, COUNT(d.id) AS total, COALESCE(SUM(d.download_count), 0)
+        FROM categories c
+        JOIN documents d ON c.id = d.category_id AND d.approved = 1
+            AND COALESCE(d.resource_type, 'pdf') = 'pdf' {status_filter}
+        WHERE (%s = '' OR LOCATE(LOWER(%s), LOWER(c.level)) > 0)
+        {upload_filter}
+        GROUP BY c.id, c.level
+        ORDER BY total DESC, c.level ASC
+        """,
+        (query, query, *upload_period),
+    )
+    return [{"level": name, "count": count, "slug": category_to_slug(name),
+             "download_count": int(downloads)}
+            for name, count, downloads in cursor.fetchall()]
+
+
+@app.template_filter("search_segments")
+def search_segments(value, query):
+    return re.split(f"({re.escape(query)})", value, flags=re.IGNORECASE) if query else [value]
+
+
+@app.get("/search")
+@limiter.limit(PUBLIC_RATELIMIT)
+def public_search():
+    query = request.args.get("q", "").strip()
+    if len(query) > 200:
+        abort(400)
+    query = " ".join(query.split())
+    domain = request.args.get("type", "all")
+    if domain not in ("all", "books", "learning", "community"):
+        domain = "all"
+    book_category = request.args.get("category", "").strip()
+    book_language = request.args.get("language", "").strip()
+    if len(book_category) > 100 or len(book_language) > 50:
+        abort(400)
+    book_sort, books_order = _public_book_sort(request.args.get("sort", "latest"))
+    categories, languages, result_counts = [], [], {}
+    books, subjects, suggestions = [], [], []
+    limit = 5 if domain == "all" else 15
+    requested_page = 1 if domain == "all" else max(1, request.args.get("page", 1, type=int))
+    page = total_pages = 1
+    if query and domain in ("all", "learning"):
+        from database_resilience import SUBJECTS
+
+        matched_subjects = [(slug, label) for slug, label in SUBJECTS.items()
+                            if query.casefold() in label.casefold()]
+        total = len(matched_subjects)
+        page = min(requested_page, max(1, (total + limit - 1) // limit))
+        subjects = matched_subjects[(page - 1) * limit:page * limit]
+        result_counts["learning"] = total
+    if query and domain != "learning":
+        cursor = mysql.connection.cursor()
+        try:
+            if domain in ("all", "books"):
+                categories = _catalog_categories(cursor, require_published=True)
+                selected = next((item for item in categories if item["slug"] == book_category), None)
+                book_category = selected["slug"] if selected else ""
+                eligible = "d.approved = 1 AND COALESCE(d.status, 'approved') = 'approved' AND COALESCE(d.resource_type, 'pdf') = 'pdf'"
+                cursor.execute(f"""
+                    SELECT DISTINCT d.language FROM documents d JOIN categories c ON d.category_id = c.id
+                    WHERE {eligible} AND NULLIF(TRIM(d.language), '') IS NOT NULL ORDER BY d.language
+                """)
+                languages = [label for (label,) in cursor.fetchall()]
+                match = "%" + query.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+                where = f"{eligible} AND (d.title LIKE %s ESCAPE '!' OR d.author LIKE %s ESCAPE '!' OR d.description LIKE %s ESCAPE '!')"
+                params = (match, match, match)
+                if selected:
+                    where += " AND c.level = %s"
+                    params = (*params, selected["level"])
+                if book_language:
+                    where += " AND d.language = %s"
+                    params = (*params, book_language)
+                if requested_page > 1:
+                    cursor.execute(f"SELECT COUNT(*) FROM documents d JOIN categories c ON d.category_id = c.id WHERE {where}", params)
+                    total = cursor.fetchone()[0]
+                    page = min(requested_page, max(1, (total + limit - 1) // limit))
+                cursor.execute(
+                    f"""
+                    SELECT d.id, d.title, d.author, d.slug, c.level, d.image_url, d.description,
+                           COALESCE(avg_r.avg_rating, 0), COALESCE(avg_r.rating_count, 0),
+                           COALESCE(d.download_count, 0), COUNT(*) OVER ()
+                    FROM documents d JOIN categories c ON d.category_id = c.id
+                    LEFT JOIN (SELECT book_id, AVG(rating) AS avg_rating, COUNT(rating) AS rating_count
+                               FROM reviews GROUP BY book_id) avg_r ON d.id = avg_r.book_id
+                    WHERE {where}
+                    ORDER BY {books_order} LIMIT %s OFFSET %s
+                    """,
+                    (*params, limit, (page - 1) * limit),
+                )
+                rows = cursor.fetchall()
+                result_counts["books"] = rows[0][-1] if rows else 0
+                books = [(*row[:7], round(float(row[7]), 1), *row[8:10]) for row in rows]
+            if domain in ("all", "community"):
+                community_match = "(LOCATE(LOWER(%s), LOWER(subject)) > 0 OR LOCATE(LOWER(%s), LOWER(message)) > 0)"
+                if requested_page > 1:
+                    cursor.execute(f"SELECT COUNT(*) FROM user_feedback WHERE {community_match}", (query, query))
+                    total = cursor.fetchone()[0]
+                    page = min(requested_page, max(1, (total + limit - 1) // limit))
+                cursor.execute(
+                    f"""
+                    SELECT id, subject, COALESCE(like_count, 0), message, COUNT(*) OVER ()
+                    FROM user_feedback
+                    WHERE {community_match}
+                    ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s
+                    """,
+                    (query, query, limit, (page - 1) * limit),
+                )
+                rows = cursor.fetchall()
+                result_counts["community"] = rows[0][-1] if rows else 0
+                suggestions = [row[:-1] for row in rows]
+        finally:
+            cursor.close()
+    if domain != "all":
+        total_pages = max(1, (result_counts.get(domain, 0) + limit - 1) // limit)
+    return render_template("user/search.html", q=query, domain=domain, books=books,
+                           subjects=subjects, suggestions=suggestions, result_counts=result_counts,
+                           categories=categories, languages=languages, book_language=book_language,
+                           book_category=book_category, book_sort=book_sort, page=page,
+                           total_pages=total_pages, result_offset=(page - 1) * limit)
+
+
+@app.get("/books/categories")
+@limiter.limit(PUBLIC_RATELIMIT)
+def book_categories():
+    query = request.args.get("q", "").strip()
+    if len(query) > 200:
+        abort(400)
+    cursor = mysql.connection.cursor()
+    try:
+        categories = _catalog_categories(cursor, query)
+        browse_categories = _catalog_categories(cursor) if query else categories
+    finally:
+        cursor.close()
+    return render_template("user/book_categories.html", categories=categories,
+                           browse_categories=browse_categories, q=query)
+
+
 @app.route("/books")
 @limiter.limit(PUBLIC_RATELIMIT)
 def all_books():
@@ -3011,13 +3160,25 @@ def all_books():
     q = request.args.get("q", "").strip()
     category_slug = request.args.get("category", "").strip()
     sort = request.args.get("sort", "latest").strip()
+    language = request.args.get("language", "").strip()
+    min_rating = request.args.get("min_rating", 0, type=int)
+    if not 1 <= min_rating <= 5:
+        min_rating = 0
     page = max(1, request.args.get("page", 1, type=int))
     per_page = 24
+    is_recent_collection = request.args.get("collection") == "new"
+    upload_period = ()
+    if is_recent_collection:
+        today = datetime.now(timezone.utc).date()
+        upload_period = ((today - timedelta(days=29)).isoformat(),
+                         (today + timedelta(days=1)).isoformat())
 
     # Input validation
     if len(q) > 200:
         abort(400)
     if len(category_slug) > 100:
+        abort(400)
+    if len(language) > 50:
         abort(400)
 
     cur = mysql.connection.cursor()
@@ -3034,28 +3195,28 @@ def all_books():
         # --- Dynamic WHERE (parameterized, koi user input interpolation nahi) ---
         where_parts = ["d.approved = 1", "COALESCE(d.resource_type, 'pdf') = 'pdf'"]
         params = []
+        if upload_period:
+            where_parts.append("d.created_at >= %s AND d.created_at < %s")
+            params.extend(upload_period)
 
         if q:
-            like = f"%{q}%"
-            where_parts.append(
-                "(d.title LIKE %s OR d.author LIKE %s OR d.description LIKE %s)"
-            )
-            params.extend([like, like, like])
+            match_clause, match_params = _catalog_text_filter(q)
+            where_parts.append(match_clause)
+            params.extend(match_params)
 
         if category_name:
             where_parts.append("c.level = %s")
             params.append(category_name)
+        if language:
+            where_parts.append("d.language = %s")
+            params.append(language)
+        if min_rating:
+            where_parts.append("d.id IN (SELECT book_id FROM reviews GROUP BY book_id HAVING AVG(rating) >= %s)")
+            params.append(min_rating)
 
         where_clause = " AND ".join(where_parts)
 
-        # --- Sort whitelist (invalid -> latest) ---
-        sort_map = {
-            "latest": "d.created_at DESC",
-            "downloads": "d.download_count DESC",
-            "views": "d.view_count DESC",
-            "rating": "avg_r.avg_rating DESC",
-        }
-        order_clause = sort_map.get(sort, "d.created_at DESC")
+        sort, order_clause = _public_book_sort(sort)
 
         # --- Total count ---
         cur.execute(
@@ -3063,9 +3224,6 @@ def all_books():
             SELECT COUNT(*)
             FROM documents d
             JOIN categories c ON d.category_id = c.id
-            LEFT JOIN (
-                SELECT book_id, AVG(rating) AS avg_rating FROM reviews GROUP BY book_id
-            ) avg_r ON d.id = avg_r.book_id
             WHERE {where_clause}
             """,
             tuple(params),
@@ -3085,11 +3243,11 @@ def all_books():
                    COALESCE(d.view_count, 0) AS view_count,
                    c.level,
                    COALESCE(avg_r.avg_rating, 0) AS avg_rating,
-                   d.slug
+                   d.slug, COALESCE(avg_r.rating_count, 0), d.language
             FROM documents d
             JOIN categories c ON d.category_id = c.id
             LEFT JOIN (
-                SELECT book_id, AVG(rating) AS avg_rating
+                SELECT book_id, AVG(rating) AS avg_rating, COUNT(rating) AS rating_count
                 FROM reviews
                 GROUP BY book_id
             ) avg_r ON d.id = avg_r.book_id
@@ -3101,19 +3259,28 @@ def all_books():
         )
         rows = cur.fetchall()
 
-        # --- Categories with counts (learning_hub jaisa exact) ---
-        cur.execute("""
-            SELECT c.level, COUNT(d.id) AS total
-            FROM categories c
-            LEFT JOIN documents d ON c.id = d.category_id AND d.approved = 1
-            GROUP BY c.id, c.level
-            HAVING total > 0
-            ORDER BY total DESC
-        """)
-        all_categories = [
-            {"level": r[0], "count": r[1], "slug": category_to_slug(r[0])}
-            for r in cur.fetchall()
-        ]
+        saved_ids = set()
+        reader_id = session.get("user_id")
+        if reader_id and rows:
+            ids = tuple(row[0] for row in rows)
+            placeholders = ", ".join(["%s"] * len(ids))
+            cur.execute(f"SELECT book_id FROM favorites WHERE user_id = %s AND book_id IN ({placeholders})",
+                        (reader_id, *ids))
+            saved_ids = {book_id for (book_id,) in cur.fetchall()}
+
+        all_categories = _catalog_categories(cur, upload_period=upload_period)
+        registered_accounts = None
+        if not is_recent_collection:
+            cur.execute("SELECT COUNT(*) FROM users")
+            registered_accounts = cur.fetchone()[0]
+        cur.execute(f"""
+            SELECT DISTINCT d.language FROM documents d
+            WHERE d.approved = 1 AND COALESCE(d.resource_type, 'pdf') = 'pdf'
+                AND d.language IS NOT NULL AND TRIM(d.language) <> ''
+                {"AND d.created_at >= %s AND d.created_at < %s" if upload_period else ""}
+            ORDER BY d.language
+        """, upload_period)
+        languages = [label for (label,) in cur.fetchall()]
     finally:
         cur.close()
 
@@ -3129,6 +3296,9 @@ def all_books():
             "level": r[7],
             "avg_rating": round(float(r[8]), 1) if r[8] else 0,
             "slug": r[9],
+            "rating_count": r[10],
+            "language": r[11],
+            "is_favorite": r[0] in saved_ids,
         }
         for r in rows
     ]
@@ -3147,12 +3317,20 @@ def all_books():
         "user/books.html",
         books=books,
         total_books=total_books,
+        first_result=offset + 1 if books else 0,
+        last_result=offset + len(books) if books else 0,
+        registered_accounts=registered_accounts,
+        recorded_downloads=sum(category["download_count"] for category in all_categories),
         page=page,
         total_pages=total_pages,
         q=q,
         category_slug=category_slug,
         category_name=category_name or "",
         sort=sort,
+        language=language,
+        min_rating=min_rating,
+        languages=languages,
+        is_recent_collection=is_recent_collection,
         all_categories=all_categories,
         books_jsonld={
             "@context": "https://schema.org",
@@ -3165,9 +3343,15 @@ def all_books():
 # ================== LEARNING HUB MODULES PYTHON (Category + Module Pages) ==================
 @app.route("/learn/<slug>/<module>")
 def category_module(slug, module):
-    cur = mysql.connection.cursor()
-    category = slug_to_category_name(slug, cur)
-    cur.close()
+    from database_resilience import SUBJECTS
+
+    category = SUBJECTS.get(slug)
+    if category is None:
+        cur = mysql.connection.cursor()
+        try:
+            category = slug_to_category_name(slug, cur)
+        finally:
+            cur.close()
 
     if not category:
         abort(404)
@@ -3308,6 +3492,13 @@ def category_module(slug, module):
         practice_items = MOBILE_APPS_PRACTICE_CHALLENGES
         practice_projects = MOBILE_APPS_PRACTICE_PROJECTS
         capstone = MOBILE_APPS_CAPSTONE
+    from learning_tracks import TRACKS, build_track
+
+    track = build_track(slug, module, category) if slug in TRACKS else None
+    if track and module != "practice":
+        lessons = track["lessons"]
+    if track and module == "practice":
+        practice_items = track["practice_items"]
     try:
         return render_template(
             f"user/{folder}/{module}.html",
@@ -3327,15 +3518,20 @@ def category_module(slug, module):
             practice_quizzes=practice_quizzes,
             debugging_challenges=debugging_challenges,
             capstone=capstone,
+            track=track,
         )
     except TemplateNotFound:
         UNIVERSAL = {"beginner", "intermediate", "advanced", "practice"}
         if module in UNIVERSAL:
+            fallback_track = track or build_track(slug, module, category)
             return render_template(
                 f"user/learn_universal/{module}.html",
                 category=category,
                 category_slug=slug,
                 info=module_info,
+                track=fallback_track,
+                lessons=fallback_track["lessons"],
+                practice_items=fallback_track["practice_items"] if module == "practice" else None,
             )
         raise
 
@@ -3398,17 +3594,28 @@ def ielts_module(module):
 
 
 # ================== BOOK DETAIL ==================
+def supported_book_pdf(reference):
+    key = extract_r2_key(reference)
+    return bool(key and key.lower().endswith(".pdf")
+                and key.startswith(("docodive/private/uploads/", "docodive/uploads/", "uploads/"))
+                and book_asset_bucket(key))
+
+
 @app.route("/book/<int:book_id>")
 @app.route("/book/<slug>/<int:book_id>")
 def book_detail(book_id, slug=None):
+    from book_pdf_metadata import CONFIG as metadata_config, read_metadata
+    from flask import current_app
+
     cur = mysql.connection.cursor()
     cur.execute(
         """
         SELECT d.id, d.title, c.level, d.telegram_link, d.author, d.description,
                d.image_url, d.language, d.category_id,
-               d.resource_type, d.external_url, d.slug, d.icon_name, d.created_at
+               d.resource_type, d.external_url, d.slug, d.icon_name, d.created_at, d.approved_at,
+               COALESCE(d.view_count,0)
         FROM documents d JOIN categories c ON d.category_id = c.id
-        WHERE d.id = %s AND d.approved = 1
+        WHERE d.id = %s AND d.approved = 1 AND COALESCE(d.status,'approved')='approved'
         """,
         (book_id,),
     )
@@ -3487,59 +3694,35 @@ def book_detail(book_id, slug=None):
 
     lazy_trickle(book_id)
 
-    # Related resources (same category)
-    related_books = []
-    cat_id = book[8]
-    if cat_id:
-        cur = mysql.connection.cursor()
-        cur.execute(
-            """
-            SELECT d.id, d.title, d.author, c.level, d.image_url, d.telegram_link,
-                   COALESCE(d.download_count, 0), COALESCE(d.view_count, 0),
-                   d.resource_type, d.slug
-            FROM documents d
-            JOIN categories c ON d.category_id = c.id
-            WHERE d.approved = 1 AND d.category_id = %s AND d.id != %s
-            ORDER BY d.download_count DESC
-            LIMIT 4
-            """,
-            (cat_id, book_id),
-        )
-        rel_rows = cur.fetchall()
+    cur = mysql.connection.cursor()
+    try:
+        related_books = related_pdf_books(cur, book[8], book_id, book[4], book[7], supported_book_pdf)
+        metadata = read_metadata(cur, book_id, book[3], public=True) if current_app.config.get(metadata_config) else {}
+    finally:
         cur.close()
-        for r in rel_rows:
-            related_books.append(
-                {
-                    "id": r[0],
-                    "title": r[1],
-                    "author": r[2],
-                    "level": r[3],
-                    "image_url": r[4],
-                    "link": r[5],
-                    "download_count": r[6] or 0,
-                    "view_count": r[7] or 0,
-                    "resource_type": r[8] or "pdf",
-                    "slug": r[9],
-                }
-            )
 
     # PDF-only flow (resource branch removed)
     book_data = {
+        **metadata,
         "id": book[0],
         "title": book[1],
         "level": book[2],
-        "link": book[3],
         "author": book[4],
         "description": book[5],
         "image_url": book[6],
         "language": book[7],
         "slug": book[11],
+        "added_date": str(book[13])[:10] if book[13] else None,
+        "approved_date": str(book[14])[:10] if book[14] else None,
+        "file_format": "PDF" if rtype == "pdf" and supported_book_pdf(book[3]) else None,
+        "view_count": book[15] + 1,
     }
     return render_template(
         "user/book_detail.html",
         book=book_data,
         reviews=reviews,
         related_books=related_books,
+        is_favorite=is_favorite,
     )
 
 
@@ -3571,13 +3754,15 @@ def book_qr(book_id, slug=None):
 def book_counts(book_id):
     """Live download/view counts for a book."""
     cur = mysql.connection.cursor()
-    cur.execute(
-        "SELECT COALESCE(download_count, 0), COALESCE(view_count, 0) "
-        "FROM documents WHERE id = %s",
-        (book_id,),
-    )
-    row = cur.fetchone()
-    cur.close()
+    try:
+        cur.execute(
+            "SELECT COALESCE(download_count, 0), COALESCE(view_count, 0) "
+            "FROM documents WHERE id = %s AND approved = 1",
+            (book_id,),
+        )
+        row = cur.fetchone()
+    finally:
+        cur.close()
     if not row:
         return jsonify({"download_count": 0, "view_count": 0}), 404
     return jsonify({"download_count": row[0], "view_count": row[1]})
@@ -3599,6 +3784,7 @@ def search_suggest():
         FROM documents d
         JOIN categories c ON d.category_id = c.id
         WHERE (d.title LIKE %s OR d.author LIKE %s) AND d.approved = 1
+          AND COALESCE(d.status, 'approved') = 'approved'
         ORDER BY d.title
         LIMIT 12
     """,
@@ -3624,14 +3810,44 @@ def search_suggest():
 
 
 # ================== API: BOOK DETAIL FOR MODAL ==================
+def _preview_reviews(cur, book_id):
+    from team_workspace import public_badge_kinds
+
+    cur.execute(
+        "SELECT u.username,r.rating,r.comment,r.created_at,u.id FROM reviews r "
+        "JOIN users u ON r.user_id=u.id WHERE r.book_id=%s "
+        "ORDER BY r.created_at DESC,r.id DESC LIMIT 3", (book_id,),
+    )
+    rows = cur.fetchall()
+    badges = public_badge_kinds(row[4] for row in rows)
+    return [dict(username=name, rating=rating, comment=comment, created_at=str(created),
+                 staff_badge=badges.get(str(uid))) for name, rating, comment, created, uid in rows]
+
+
+@app.route("/api/book/<int:book_id>/reviews")
+def api_book_preview_reviews(book_id):
+    cur = mysql.connection.cursor()
+    try:
+        cur.execute("SELECT id FROM documents WHERE id=%s AND approved=1", (book_id,))
+        if not cur.fetchone():
+            return jsonify(error="Book not found"), 404
+        return jsonify(reviews=_preview_reviews(cur, book_id))
+    finally:
+        cur.close()
+
+
 @app.route("/api/book/<int:book_id>")
 def api_book_detail(book_id):
+    from book_pdf_metadata import CONFIG as metadata_config, read_metadata
+    from flask import current_app
+
     cur = mysql.connection.cursor()
     cur.execute(
         """
-        SELECT d.id, d.title, c.level, d.telegram_link, d.author, d.description, d.image_url, d.language, d.slug
+        SELECT d.id, d.title, c.level, d.telegram_link, d.author, d.description, d.image_url, d.language, d.slug,
+               d.created_at, d.approved_at, d.resource_type
         FROM documents d JOIN categories c ON d.category_id = c.id
-        WHERE d.id = %s AND d.approved = 1
+        WHERE d.id = %s AND d.approved = 1 AND COALESCE(d.status,'approved')='approved'
     """,
         (book_id,),
     )
@@ -3646,15 +3862,9 @@ def api_book_detail(book_id):
     )
     mysql.connection.commit()
 
-    cur.execute(
-        """
-        SELECT u.username, r.rating, r.comment, r.created_at
-        FROM reviews r JOIN users u ON r.user_id = u.id
-        WHERE r.book_id = %s ORDER BY r.created_at DESC
-    """,
-        (book_id,),
-    )
-    reviews = cur.fetchall()
+    cur.execute("SELECT COUNT(*),AVG(rating) FROM reviews WHERE book_id=%s", (book_id,))
+    review_count, average_rating = cur.fetchone() or (0, None)
+    reviews = _preview_reviews(cur, book_id)
 
     is_fav = False
     if "user_id" in session:
@@ -3663,11 +3873,15 @@ def api_book_detail(book_id):
             (session["user_id"], book_id),
         )
         is_fav = cur.fetchone() is not None
-    cur.close()
+    try:
+        metadata = read_metadata(cur, book_id, book[3], public=True) if current_app.config.get(metadata_config) else {}
+    finally:
+        cur.close()
 
     lazy_trickle(book_id)
 
     book_data = {
+        **metadata,
         "id": book[0],
         "title": book[1],
         "level": book[2],
@@ -3677,10 +3891,12 @@ def api_book_detail(book_id):
         "image_url": book[6],
         "language": book[7],
         "slug": book[8],
-        "reviews": [
-            {"username": r[0], "rating": r[1], "comment": r[2], "created_at": str(r[3])}
-            for r in reviews
-        ],
+        "added_date": str(book[9])[:10] if book[9] else None,
+        "approved_date": str(book[10])[:10] if book[10] else None,
+        "file_format": "PDF" if (book[11] or "pdf") == "pdf" and supported_book_pdf(book[3]) else None,
+        "review_count": review_count,
+        "average_rating": round(float(average_rating), 1) if average_rating is not None else None,
+        "reviews": reviews,
         "is_favorite": is_fav,
         "is_logged_in": "user_id" in session,
     }
@@ -3688,162 +3904,166 @@ def api_book_detail(book_id):
 
 
 # ================== USER ACCOUNTS ==================
+def _signup_username_allowed(username):
+    return (bool(re.fullmatch(r"[a-z][a-z0-9]{2,19}", username))
+            and not _contains_reserved_word(username)
+            and not _username_quality_issue(username))
+
+
+def _signup_welcome_message(first_name, username):
+    from email_design import build_reader_welcome_email
+    from newsletter_presentation import newsletter_site_base
+
+    origin = newsletter_site_base(app.config.get("PUBLIC_SITE_URL"))
+    return build_reader_welcome_email(
+        first_name, username, origin + url_for("all_books"),
+        origin + url_for("learning_directory"),
+        origin + url_for("user_profile", username=username),
+    )
+
+
+def _signup_response(step, *, result=None, error=None, status=200, redirect_to=None):
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        payload = {"success": error is None, "step": step, **(result or {})}
+        if error:
+            payload["error"] = error
+        if redirect_to:
+            payload["redirect"] = redirect_to
+        response = jsonify(payload)
+        response.status_code = status
+    elif redirect_to:
+        if error:
+            flash(error, "danger")
+        response = redirect(redirect_to, code=303)
+    else:
+        response = app.make_response((render_template(
+            "user/auth.html", mode=step, error=error, signup=result or {}
+        ), status))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _signup_recover(service, binding, error):
+    if error.status == 410:
+        session.pop("pending_signup", None)
+        return _signup_response("signup", error=str(error), status=410,
+                                redirect_to=url_for("user_signup"))
+    pending = service.status(binding)
+    if not pending:
+        session.pop("pending_signup", None)
+        return _signup_response("signup", error=str(error), status=error.status)
+    return _signup_response("verify", result=pending, error=str(error), status=error.status)
+
+
+def _signup_delivered(result):
+    if result["sent"]:
+        return _signup_response("verify", result=result, redirect_to=url_for("user_signup_verify"))
+    return _signup_response(
+        "verify", result=result, error="We could not send your code. Use Resend code to try again.",
+        status=503,
+    )
+
+
+def _begin_reader_session(uid, username, email, password_hash, *, avatar=None,
+                          display_name=None):
+    version = app.extensions["account_lifecycle"].on_login(uid, password_hash=password_hash)
+    session.pop("reader_is_official", None)
+    session.pop("pending_signup", None)
+    session["_csrf_token"] = secrets.token_hex(32)
+    session.permanent = True
+    session.update(user_id=uid, user_name=username,
+                   user_display_name=display_name or username, email=email,
+                   avatar_url=avatar, account_version=version)
+
+
 @app.route("/user/signup", methods=["GET", "POST"])
 @limiter.limit(USER_ACTION_RATELIMIT)
 def user_signup():
-    if request.method == "POST":
-        is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
-        username = request.form.get("username", "").strip()
-        email = request.form.get("email", "").strip()
-        password = request.form.get("password", "")
-        if len(password) > 128:
-            return jsonify(error="Password must be at most 128 characters."), 400
-        first_name = request.form.get("first_name", "").strip()
-        last_name = request.form.get("last_name", "").strip()
+    if session.get("user_id"):
+        return _signup_response("complete", redirect_to=url_for("home"))
+    service = app.extensions["reader_signup"]
+    binding = session.get("pending_signup")
+    if request.method == "GET":
+        if binding and service.status(binding):
+            return _signup_response("verify", redirect_to=url_for("user_signup_verify"))
+        session.pop("pending_signup", None)
+        return _signup_response("signup")
 
-        # ---------- Required fields ----------
-        if not username or not email or not password:
-            msg = "All fields are required."
-            if is_ajax:
-                return jsonify({"error": msg}), 400
-            return render_template("user/auth.html", mode="signup", error=msg)
+    email = request.form.get("email", "").strip().lower()
+    first_name = request.form.get("first_name", "").strip()
+    last_name = request.form.get("last_name", "").strip()
+    if not 1 <= len(first_name) <= 50 or not 1 <= len(last_name) <= 50:
+        return _signup_response("signup", error="Enter a first and last name up to 50 characters.", status=400)
+    if len(email) > 254 or not is_valid_email(email):
+        return _signup_response("signup", error="Enter a valid email address.", status=400)
+    if not binding:
+        binding = session["pending_signup"] = secrets.token_urlsafe(32)
+    from studio_auth import AuthError
+    try:
+        result = service.start(binding, email, first_name, last_name,
+                               request.form.get("password", ""), request.remote_addr or "unknown")
+    except AuthError as error:
+        return _signup_recover(service, binding, error)
+    return _signup_delivered(result)
 
-        if not first_name or not last_name:
-            msg = "First name and last name are required."
-            if is_ajax:
-                return jsonify({"error": msg}), 400
-            return render_template("user/auth.html", mode="signup", error=msg)
 
-        # ---------- Name length limits ----------
-        if len(first_name) > 50 or len(last_name) > 50:
-            msg = "Names must be 50 characters or less."
-            if is_ajax:
-                return jsonify({"error": msg}), 400
-            return render_template("user/auth.html", mode="signup", error=msg)
+@app.route("/user/signup/verify", methods=["GET", "POST"])
+@limiter.limit(USER_ACTION_RATELIMIT)
+def user_signup_verify():
+    if session.get("user_id"):
+        return _signup_response("complete", redirect_to=url_for("home"))
+    service = app.extensions["reader_signup"]
+    binding = session.get("pending_signup")
+    from studio_auth import AuthError
+    if request.method == "GET":
+        result = service.status(binding)
+        if result:
+            return _signup_response("verify", result=result)
+        return _signup_recover(service, binding, AuthError(
+            "Your signup session expired. Please start again.", 410))
+    try:
+        account = service.verify(binding, request.form.get("code", "").strip(),
+                                 request.remote_addr or "unknown")
+    except AuthError as error:
+        if error.status == 409 and not service.status(binding):
+            session.pop("pending_signup", None)
+            return _signup_response("login", error=str(error), status=409,
+                                    redirect_to=url_for("user_login"))
+        return _signup_recover(service, binding, error)
+    try:
+        _begin_reader_session(account["id"], account["username"], account["email"],
+                              account["password_hash"],
+                              display_name=f'{account["first_name"]} {account["last_name"]}')
+    except AuthError:
+        session.pop("pending_signup", None)
+        return _signup_response("login", error="Your account is ready. Sign in to open your profile.",
+                                status=409, redirect_to=url_for("user_login"))
+    flash("Email verified. Welcome to DocoDive!", "success")
+    return _signup_response("complete", redirect_to=url_for("user_profile", username=account["username"]))
 
-        # ---------- Email format ----------
-        if not is_valid_email(email):
-            msg = "Please enter a valid email address."
-            if is_ajax:
-                return jsonify({"error": msg}), 400
-            return render_template("user/auth.html", mode="signup", error=msg)
 
-        # ---------- Username format ----------
-        if not re.fullmatch(r"[A-Za-z0-9]{3,20}", username):
-            msg = (
-                "Username must be 3-20 letters and numbers only (no spaces or symbols)."
-            )
-            if is_ajax:
-                return jsonify({"error": msg}), 400
-            return render_template("user/auth.html", mode="signup", error=msg)
+@app.post("/user/signup/resend")
+@limiter.limit(USER_ACTION_RATELIMIT)
+def user_signup_resend():
+    if session.get("user_id"):
+        return _signup_response("complete", redirect_to=url_for("home"))
+    service = app.extensions["reader_signup"]
+    binding = session.get("pending_signup")
+    from studio_auth import AuthError
+    try:
+        result = service.resend(binding, request.remote_addr or "unknown")
+    except AuthError as error:
+        return _signup_recover(service, binding, error)
+    return _signup_delivered(result)
 
-        # ---------- Reserved usernames ----------
-        reserved = os.getenv("RESERVED_USERNAMES", "")
-        if reserved:
-            reserved_list = [
-                r.strip().lower() for r in reserved.split(",") if r.strip()
-            ]
-            username_lower = username.lower()
-            for word in reserved_list:
-                if word in username_lower:
-                    msg = "This username is not allowed. Please choose a different one."
-                    if is_ajax:
-                        return jsonify({"error": msg}), 400
-                    return render_template("user/auth.html", mode="signup", error=msg)
 
-        # ---------- Password strength (8+ chars, upper, lower, digit) ----------
-        if len(password) < 8:
-            msg = "Password must be at least 8 characters."
-            if is_ajax:
-                return jsonify({"error": msg}), 400
-            return render_template("user/auth.html", mode="signup", error=msg)
-
-        if not any(c.isupper() for c in password):
-            msg = "Password must contain at least one uppercase letter."
-            if is_ajax:
-                return jsonify({"error": msg}), 400
-            return render_template("user/auth.html", mode="signup", error=msg)
-
-        if not any(c.islower() for c in password):
-            msg = "Password must contain at least one lowercase letter."
-            if is_ajax:
-                return jsonify({"error": msg}), 400
-            return render_template("user/auth.html", mode="signup", error=msg)
-
-        if not any(c.isdigit() for c in password):
-            msg = "Password must contain at least one number."
-            if is_ajax:
-                return jsonify({"error": msg}), 400
-            return render_template("user/auth.html", mode="signup", error=msg)
-
-        # ---------- Duplicate username check ----------
-        cur = mysql.connection.cursor()
-        cur.execute("SELECT id FROM users WHERE username = %s", (username,))
-        if cur.fetchone():
-            cur.close()
-            msg = "This username is already taken. Try a different one."
-            if is_ajax:
-                return jsonify({"error": msg}), 409
-            return render_template("user/auth.html", mode="signup", error=msg)
-        cur.close()
-
-        # ---------- Duplicate email check ----------
-        cur = mysql.connection.cursor()
-        cur.execute("SELECT id FROM users WHERE email = %s", (email,))
-        if cur.fetchone():
-            cur.close()
-            msg = "This email is already registered. Please login instead."
-            if is_ajax:
-                return jsonify({"error": msg}), 409
-            return render_template("user/auth.html", mode="signup", error=msg)
-        cur.close()
-
-        # ---------- Hash + token + insert (validation ke BAAD) ----------
-        hashed = generate_password_hash(password)
-        token = secrets.token_urlsafe(32)
-
-        cur = mysql.connection.cursor()
-        cur.execute(
-            "INSERT INTO users (username, email, password, verification_token, first_name, last_name) VALUES (%s, %s, %s, %s, %s, %s)",
-            (username, email, hashed, token, first_name, last_name),
-        )
-        new_user_id = cur.lastrowid
-        mysql.connection.commit()
-        cur.close()
-        app.extensions["account_lifecycle"].welcome(new_user_id)
-
-        # ---------- Brevo sync (non-critical) ----------
-        try:
-            sync_brevo_contact(email, first_name, last_name)
-        except Exception as e:
-            app.logger.warning(f"Brevo contact sync failed for {email}: {e}")
-
-        # ---------- Verification email ----------
-        verify_link = url_for("verify_email", token=token, _external=True)
-        html_body = make_verification_email(username, verify_link)
-        try:
-            send_email_notification(
-                "Verify your email - DocoDive",
-                email,
-                f"Hi {username}, confirm your DocoDive email address: {verify_link}",
-                html_body=html_body,
-            )
-        except Exception:
-            pass
-
-        if is_ajax:
-            return jsonify(
-                {
-                    "success": True,
-                    "message": "Account created! Please check your email to verify.",
-                    "redirect": url_for("user_login"),
-                }
-            )
-
-        flash("Account created! Please check your email to verify.", "success")
-        return redirect(url_for("user_login"))
-
-    return render_template("user/auth.html", mode="signup")
+@app.post("/user/signup/change-email")
+@limiter.limit(USER_ACTION_RATELIMIT)
+def user_signup_change_email():
+    service = app.extensions["reader_signup"]
+    service.cancel(session.get("pending_signup"))
+    session.pop("pending_signup", None)
+    return _signup_response("signup", redirect_to=url_for("user_signup"))
 
 
 @app.route("/user/login", methods=["GET", "POST"])
@@ -3877,25 +4097,13 @@ def user_login():
         user = cur.fetchone()
         cur.close()
 
-        if not user:
-            wait = record_login_failure(client_ip, email)
-            app.logger.warning(
-                f"Login failure (no account) for {email} from {client_ip}; backoff {wait}s"
-            )
-            msg = "No account found with this email. Please sign up first."
+        if not user or not check_password_hash(user[2], password):
+            record_login_failure(client_ip, email)
+            app.logger.info("Reader sign-in rejected.")
+            msg = "The email or password is incorrect. Check your details and try again."
             if is_ajax:
                 return jsonify({"error": msg}), 401
-            return render_template("user/auth.html", mode="login", error=msg)
-
-        if not check_password_hash(user[2], password):
-            wait = record_login_failure(client_ip, email)
-            app.logger.warning(
-                f"Login failure (bad password) for {email} from {client_ip}; backoff {wait}s"
-            )
-            msg = f"Invalid password. Please try again. (Wait {wait}s before retry)"
-            if is_ajax:
-                return jsonify({"error": msg}), 401
-            return render_template("user/auth.html", mode="login", error=msg)
+            return render_template("user/auth.html", mode="login", error=msg), 401
 
         if not user[3]:
             new_token = secrets.token_urlsafe(32)
@@ -3924,56 +4132,38 @@ def user_login():
 
         # ==== Success: clear backoff + set session ====
         clear_login_backoff(client_ip, email)
-        session["account_version"] = app.extensions["account_lifecycle"].on_login(
-            user[0], password_hash=user[2]
-        )
-
-        session.permanent = True
-        session["user_id"] = user[0]
-        session["user_name"] = user[1]
-        session["user_display_name"] = user[1]
-        session["email"] = email
-        session["avatar_url"] = user[6] if len(user) > 6 else None
-        # Avatar URL session me set karo (aghar user ne lagayi hai)
-        try:
-            _cur = mysql.connection.cursor()
-            _cur.execute("SELECT avatar_url FROM users WHERE id = %s", (user[0],))
-            _avrow = _cur.fetchone()
-            session["avatar_url"] = _avrow[0] if _avrow else None
-            _cur.close()
-        except Exception:
-            session["avatar_url"] = None
-        session.modified = True
+        _begin_reader_session(user[0], user[1], email, user[2], avatar=user[7])
 
         # Streak updates DB-dependent hain — DB down ho tab bhi login success rahe.
         try:
-            today = datetime.utcnow().date()
-            cur = mysql.connection.cursor()
-            cur.execute(
-                "SELECT last_login_date, streak_count, longest_streak FROM user_streaks WHERE user_id = %s",
-                (user[0],),
-            )
-            streak_row = cur.fetchone()
-            if streak_row:
-                last_date, streak_cnt, long_streak = streak_row
-                if last_date == today - timedelta(days=1):
-                    streak_cnt += 1
-                    award_points(user[0], 1, action="daily_login")
+            if not is_official_user(user[0]):
+                today = datetime.utcnow().date()
+                cur = mysql.connection.cursor()
+                cur.execute(
+                    "SELECT last_login_date, streak_count, longest_streak FROM user_streaks WHERE user_id = %s",
+                    (user[0],),
+                )
+                streak_row = cur.fetchone()
+                if streak_row:
+                    last_date, streak_cnt, long_streak = streak_row
+                    if last_date == today - timedelta(days=1):
+                        streak_cnt += 1
+                        award_points(user[0], 1, action="daily_login")
+                    else:
+                        streak_cnt = 1
+                    long_streak = max(long_streak, streak_cnt)
+                    cur.execute(
+                        "UPDATE user_streaks SET last_login_date=%s, streak_count=%s, longest_streak=%s WHERE user_id=%s",
+                        (today, streak_cnt, long_streak, user[0]),
+                    )
                 else:
-                    streak_cnt = 1
-                long_streak = max(long_streak, streak_cnt)
-                cur.execute(
-                    "UPDATE user_streaks SET last_login_date=%s, streak_count=%s, longest_streak=%s WHERE user_id=%s",
-                    (today, streak_cnt, long_streak, user[0]),
-                )
-            else:
-                cur.execute(
-                    "INSERT INTO user_streaks (user_id, last_login_date, streak_count, longest_streak) VALUES (%s, %s, 1, 1)",
-                    (user[0], today),
-                )
-                award_points(user[0], 1, action="daily_login")
-            mysql.connection.commit()
-            cur.close()
+                    cur.execute(
+                        "INSERT INTO user_streaks (user_id, last_login_date, streak_count, longest_streak) VALUES (%s, %s, 1, 1)",
+                        (user[0], today),
+                    )
+                    award_points(user[0], 1, action="daily_login")
+                mysql.connection.commit()
+                cur.close()
         except Exception:
             app.logger.warning("Streak update skipped due to DB error during login.")
 
@@ -3986,63 +4176,90 @@ def user_login():
 
 @app.route("/verify/<token>")
 def verify_email(token):
-    cur = mysql.connection.cursor()
-    cur.execute(
-        "SELECT id FROM users WHERE verification_token = %s AND verified = 0", (token,)
-    )
-    user = cur.fetchone()
-    if user:
+    with app.extensions["account_store"].transaction() as cur:
         cur.execute(
-            "UPDATE users SET verified = 1, verification_token = NULL WHERE id = %s",
-            (user[0],),
+            "SELECT id,email,username,first_name FROM users WHERE verification_token=%s "
+            "AND verified=0 FOR UPDATE", (token,),
         )
-        mysql.connection.commit()
-        cur.close()
+        user = cur.fetchone()
+        if user:
+            uid, email, username, first_name = user
+            cur.execute("UPDATE users SET verified=1,verification_token=NULL WHERE id=%s", (uid,))
+            message = _signup_welcome_message(first_name or username, username)
+            app.extensions["account_lifecycle"].enqueue_message(
+                cur, f"welcome:{uid}", uid, email, message["subject"], message["text"], message["html"]
+            )
+            cur.execute(
+                "UPDATE lifecycle_mail SET subject=%s,body=%s,html=%s "
+                "WHERE event_key=%s AND sent_at IS NULL",
+                (message["subject"], message["text"], message["html"], f"welcome:{uid}"),
+            )
+    if user:
         flash("Email verified!", "success")
     else:
-        cur.close()
         flash("Invalid or expired verification link.", "danger")
     return redirect(url_for("home"))
 
 
 @app.route("/user/logout")
 def user_logout():
-    for key in ("user_id", "user_name", "user_display_name", "avatar_url", "email"):
+    for key in ("user_id", "user_name", "user_display_name", "avatar_url", "email", "reader_is_official"):
         session.pop(key, None)
     return redirect(url_for("home"))
 
 
 # ================== FAVORITES & HISTORY ==================
+def reader_library_records(history=False):
+    user_id = session.get("user_id")
+    if not user_id:
+        return redirect(url_for("user_login"))
+
+    query = request.args.get("q", "").strip()
+    if len(query) > 200:
+        abort(400)
+    sort = request.args.get("sort", "original")
+    if sort not in ("original", "az", "za"):
+        sort = "original"
+    page = max(1, request.args.get("page", 1, type=int))
+    page_size = 24
+    table = "download_history" if history else "favorites"
+    timestamp = "s.downloaded_at" if history else "NULL"
+    newest = "s.downloaded_at DESC, d.id DESC" if history else "d.id DESC"
+    order = {"original": newest, "az": f"d.title ASC, {newest}", "za": f"d.title DESC, {newest}"}[sort]
+    published = f"""
+        FROM {table} s JOIN documents d ON s.book_id = d.id JOIN categories c ON d.category_id = c.id
+        WHERE s.user_id = %s AND d.approved = 1 AND COALESCE(d.status, 'approved') = 'approved'
+          AND COALESCE(d.resource_type, 'pdf') = 'pdf'
+          AND (%s = '' OR LOCATE(LOWER(%s), LOWER(d.title)) > 0
+                        OR LOCATE(LOWER(%s), LOWER(d.author)) > 0)
+    """
+    bindings = (user_id, query, query, query)
+    cur = mysql.connection.cursor()
+    try:
+        cur.execute("SELECT COUNT(*) " + published, bindings)
+        total = cur.fetchone()[0]
+        pages = max(1, (total + page_size - 1) // page_size)
+        page = min(page, pages)
+        cur.execute(
+            f"""SELECT d.id, d.title, c.level, d.author, d.image_url, d.language, d.slug, {timestamp}
+                {published} ORDER BY {order} LIMIT %s OFFSET %s""",
+            (*bindings, page_size, (page - 1) * page_size),
+        )
+        books = [
+            dict(id=book_id, title=title, level=level, author=author, image_url=cover, language=language,
+                 slug=slug, downloaded_at=str(when or ''))
+            for book_id, title, level, author, cover, language, slug, when in cur.fetchall()
+        ]
+    finally:
+        cur.close()
+    template = "user/user_history.html" if history else "user/user_favorites.html"
+    return render_template(template, pdfs=books, library_query=query, library_sort=sort,
+                           library_total=total, library_page=page, library_pages=pages)
+
+
 @app.route("/user/favorites")
 def user_favorites():
-    if "user_id" not in session:
-        return redirect(url_for("user_login"))
-    cur = mysql.connection.cursor()
-    cur.execute(
-        """
-        SELECT d.id, d.title, c.level, d.telegram_link, d.author, d.description, d.image_url, d.language, d.slug
-        FROM favorites f JOIN documents d ON f.book_id = d.id JOIN categories c ON d.category_id = c.id
-        WHERE f.user_id = %s
-    """,
-        (session["user_id"],),
-    )
-    books = cur.fetchall()
-    cur.close()
-    real_pdfs = [
-        {
-            "id": r[0],
-            "title": r[1],
-            "level": r[2],
-            "link": r[3],
-            "author": r[4],
-            "description": r[5],
-            "image_url": r[6],
-            "language": r[7],
-            "slug": r[8],
-        }
-        for r in books
-    ]
-    return render_template("user/user_favorites.html", pdfs=real_pdfs)
+    return reader_library_records()
 
 
 @app.route("/user/favorite/<int:book_id>", methods=["POST"])
@@ -4050,57 +4267,46 @@ def toggle_favorite(book_id):
     if "user_id" not in session:
         return jsonify({"error": "Login required"}), 401
     user_id = session["user_id"]
-    cur = mysql.connection.cursor()
-    cur.execute(
-        "SELECT id FROM favorites WHERE user_id = %s AND book_id = %s",
-        (user_id, book_id),
-    )
-    if cur.fetchone():
+    desired = request.form.get("favorite")
+    if desired not in (None, "true", "false"):
+        return jsonify(error="Invalid favorite state"), 400
+
+    connection = mysql.connection
+    cur = connection.cursor()
+    try:
+        connection.start_transaction()
+        # Serialize changes for this reader even when no favorite row exists yet.
+        cur.execute("SELECT id FROM users WHERE id = %s FOR UPDATE", (user_id,))
+        if not cur.fetchone():
+            connection.rollback()
+            return jsonify(error="Login required"), 401
         cur.execute(
-            "DELETE FROM favorites WHERE user_id = %s AND book_id = %s",
+            "SELECT 1 FROM favorites WHERE user_id = %s AND book_id = %s LIMIT 1",
             (user_id, book_id),
         )
-    else:
-        cur.execute(
-            "INSERT INTO favorites (user_id, book_id) VALUES (%s, %s)",
-            (user_id, book_id),
-        )
-        award_points(user_id, 1, book_id, action="favorite")
-    mysql.connection.commit()
-    cur.close()
-    return jsonify({"success": True})
+        saved = bool(cur.fetchone())
+        target = not saved if desired is None else desired == "true"
+        if target and not saved:
+            cur.execute("SELECT id FROM documents WHERE id = %s AND approved = 1", (book_id,))
+            if not cur.fetchone():
+                connection.rollback()
+                return jsonify(error="Book unavailable"), 404
+            cur.execute("INSERT INTO favorites (user_id, book_id) VALUES (%s, %s)", (user_id, book_id))
+            award_points(user_id, 1, book_id, action="favorite")
+        elif saved and not target:
+            cur.execute("DELETE FROM favorites WHERE user_id = %s AND book_id = %s", (user_id, book_id))
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        cur.close()
+    return jsonify(success=True, favorite=target)
 
 
 @app.route("/user/history")
 def user_history():
-    if "user_id" not in session:
-        return redirect(url_for("user_login"))
-    cur = mysql.connection.cursor()
-    cur.execute(
-        """
-        SELECT d.id, d.title, c.level, d.telegram_link, d.author, d.description, d.image_url, d.language, h.downloaded_at
-        FROM download_history h JOIN documents d ON h.book_id = d.id JOIN categories c ON d.category_id = c.id
-        WHERE h.user_id = %s ORDER BY h.downloaded_at DESC
-    """,
-        (session["user_id"],),
-    )
-    books = cur.fetchall()
-    cur.close()
-    real_pdfs = [
-        {
-            "id": r[0],
-            "title": r[1],
-            "level": r[2],
-            "link": r[3],
-            "author": r[4],
-            "description": r[5],
-            "image_url": r[6],
-            "language": r[7],
-            "downloaded_at": str(r[8]),
-        }
-        for r in books
-    ]
-    return render_template("user/user_history.html", pdfs=real_pdfs)
+    return reader_library_records(history=True)
 
 
 # ================== DOWNLOAD TRACKING ==================
@@ -4109,18 +4315,16 @@ def track_download_route(book_id):
     if "user_id" not in session:
         return jsonify({"error": "Login required"}), 401
 
+    # Older clients can still call this endpoint. Only PDF delivery can record
+    # a download initiation after the storage request succeeds.
     cur = mysql.connection.cursor()
-    cur.execute(
-        "INSERT INTO download_history (user_id, book_id) VALUES (%s, %s)",
-        (session["user_id"], book_id),
-    )
-    cur.execute(
-        "UPDATE documents SET download_count = download_count + 1 WHERE id = %s",
-        (book_id,),
-    )
-    mysql.connection.commit()
-    cur.close()
-    return jsonify({"success": True})
+    try:
+        cur.execute("SELECT id FROM documents WHERE id = %s AND approved = 1", (book_id,))
+        if not cur.fetchone():
+            return jsonify({"error": "Book not found"}), 404
+    finally:
+        cur.close()
+    return jsonify({"success": True, "recorded": False})
 
 
 # ================== REVIEWS ==================
@@ -4129,6 +4333,7 @@ def track_download_route(book_id):
 @app.route("/book/<slug>/<int:book_id>/review", methods=["POST"])
 @limiter.limit(AUTH_RATELIMIT)
 def add_review(book_id=None, slug=None):
+    from public_presentation import PUBLIC_REVIEW_BOOK
 
     if "user_id" not in session:
         return jsonify({"error": "Login required"}), 401
@@ -4151,7 +4356,8 @@ def add_review(book_id=None, slug=None):
     cur = mysql.connection.cursor()
     book_title = None
     if book_id is not None:
-        cur.execute("SELECT id, title FROM documents WHERE id=%s AND approved=1", (book_id,))
+        cur.execute(f"SELECT d.id, d.title FROM documents d WHERE d.id=%s AND {PUBLIC_REVIEW_BOOK}",
+                    (book_id,))
         book = cur.fetchone()
         if not book:
             cur.close()
@@ -4182,31 +4388,73 @@ def _pdf_filename(title, book_id):
     return name, secure_filename(name) or f"book-{book_id}.pdf"
 
 
-def _serve_book_pdf(book_id, slug=None, attachment=False):
-    if "user_id" not in session:
+@app.get("/book-cover/<int:book_id>/<filename>")
+def book_cover(book_id, filename):
+    from admin.security import identity
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    reference = url_for("book_cover", book_id=book_id, filename=filename)
+    key = extract_r2_key(reference)
+    extensions = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                  ".gif": "image/gif", ".webp": "image/webp"}
+    mime = extensions.get(os.path.splitext(filename)[1].lower())
+    if not key or not mime:
+        abort(404)
+    row = app.extensions["account_store"].query(
+        "SELECT approved,status FROM documents WHERE id=%s AND image_url=%s", (book_id, reference), one=True)
+    if not row or (not row[0] and (row[1] != "pending" or not identity())):
+        abort(404)
+    bucket = book_asset_bucket(key)
+    if not bucket:
+        abort(503)
+    try:
+        stored = r2_client.get_object(Bucket=bucket, Key=key)
+        body = stored["Body"]
+        try:
+            limit = 5 * 1024 * 1024
+            data = body.read(limit + 1)
+        finally:
+            body.close()
+    except ClientError as error:
+        abort(404 if error.response.get("Error", {}).get("Code") in {"NoSuchKey", "404"} else 503)
+    except (BotoCoreError, OSError):
+        abort(503)
+    if len(data) > limit or not is_valid_image(data):
+        abort(404)
+    headers = {"Content-Type": mime, "X-Content-Type-Options": "nosniff",
+               "Cache-Control": "public, max-age=300" if row[0] else "private, no-store"}
+    return Response(data, headers=headers)
+
+
+def _serve_book_pdf(book_id, slug=None, attachment=False, *, studio_preview=False):
+    if not studio_preview and "user_id" not in session:
         if not attachment or request.headers.get("X-Requested-With") == "XMLHttpRequest":
             return jsonify({"error": "Login required"}), 401
         flash("Please login to download books.", "danger")
         return redirect(url_for("user_login"))
     cur = mysql.connection.cursor()
     try:
-        cur.execute("SELECT telegram_link, title, slug FROM documents WHERE id = %s AND approved = 1", (book_id,))
+        status = "approved=0 AND status='pending'" if studio_preview else "approved=1"
+        cur.execute(f"SELECT telegram_link, title, slug FROM documents WHERE id=%s AND {status}", (book_id,))
         book = cur.fetchone()
     finally:
         cur.close()
     if not book:
         abort(404)
     key = extract_r2_key(book[0])
-    if not key or not key.lower().endswith(".pdf") or not key.startswith(("docodive/uploads/", "uploads/")):
+    if not key or not key.lower().endswith(".pdf") or not key.startswith(("docodive/private/uploads/", "docodive/uploads/", "uploads/")):
         app.logger.warning("PDF reference unavailable for book %s (unsupported reference)", book_id)
         return _pdf_error_response(404)
+    bucket = book_asset_bucket(key)
+    if not bucket:
+        return _pdf_error_response(503)
     try:
         resource = open_pdf_object(
-            r2_client, R2_BUCKET, key,
+            r2_client, bucket, key,
             # Serve a full object for If-Range, rather than joining different versions.
             range_header=None if "If-Range" in request.headers else request.headers.get("Range"),
             head=request.method == "HEAD",
-            public_url=trusted_public_pdf_url(book[0], R2_PUBLIC_BASE, key),
+            public_url=trusted_public_pdf_url(book[0], R2_PUBLIC_BASE, key) if bucket == R2_BUCKET and not studio_preview else None,
         )
     except PDFDeliveryError as error:
         app.logger.warning("PDF delivery unavailable for book %s (%s)", book_id, error.category)
@@ -4222,7 +4470,8 @@ def _serve_book_pdf(book_id, slug=None, attachment=False):
         try:
             cur = mysql.connection.cursor()
             cur.execute("UPDATE documents SET download_count = download_count + 1 WHERE id = %s", (book_id,))
-            cur.execute("INSERT INTO download_history (user_id, book_id) VALUES (%s, %s)", (session["user_id"], book_id))
+            if not is_official_user(session["user_id"]):
+                cur.execute("INSERT INTO download_history (user_id, book_id) VALUES (%s, %s)", (session["user_id"], book_id))
             mysql.connection.commit()
             g.download_recorded = True
         except Exception:
@@ -4297,7 +4546,8 @@ def live_category_counts():
     cur = mysql.connection.cursor()
     cur.execute("""
         SELECT c.id, c.level, COUNT(d.id) AS total
-        FROM categories c LEFT JOIN documents d ON c.id = d.category_id AND d.approved = 1 AND COALESCE(d.resource_type, 'pdf') = 'pdf'
+        FROM categories c LEFT JOIN documents d ON c.id = d.category_id AND d.approved = 1
+          AND COALESCE(d.status, 'approved') = 'approved' AND COALESCE(d.resource_type, 'pdf') = 'pdf'
         GROUP BY c.id ORDER BY c.id
     """)
     data = cur.fetchall()
@@ -4355,26 +4605,52 @@ def user_feedback():
             flash("Something went wrong. Please try again.", "danger")
         return redirect(url_for("user_feedback"))
 
-    cur = mysql.connection.cursor()
+    query = request.args.get("q", "").strip()
+    if len(query) > 200:
+        abort(400)
+    supported_first = request.args.get("sort") == "supported"
+    suggestion_sort = "supported" if supported_first else "recent"
+    status_clauses = {
+        "all": "",
+        "answered": " AND NULLIF(f.official_reply, '') IS NOT NULL",
+        "open": " AND NULLIF(f.official_reply, '') IS NULL",
+    }
+    suggestion_status = request.args.get("status", "all")
+    if suggestion_status not in status_clauses:
+        suggestion_status = "all"
+    order = ("COALESCE(f.like_count, 0) DESC, f.created_at DESC, f.id DESC"
+             if supported_first else "f.created_at DESC, f.id DESC")
     page = max(1, request.args.get("page", 1, type=int))
     per_page = 30
-    cur.execute(
-        """
-        SELECT f.id, f.subject, f.message, f.created_at, f.like_count, f.official_reply, f.official_replied_at,
-               u.username, u.avatar_url, u.id as user_id
-        FROM user_feedback f
-        LEFT JOIN users u ON f.user_id = u.id
-        ORDER BY f.created_at DESC
-        LIMIT %s OFFSET %s
-    """,
-        (per_page + 1, (page - 1) * per_page),
-    )
-    feedbacks = cur.fetchall()
+    cur = mysql.connection.cursor()
+    try:
+        cur.execute("SELECT COUNT(*), COUNT(NULLIF(official_reply, '')) FROM user_feedback")
+        suggestion_total, suggestion_answered = cur.fetchone()
+        status_total = {"all": suggestion_total, "answered": suggestion_answered,
+                        "open": suggestion_total - suggestion_answered}[suggestion_status]
+        page = min(page, max(1, (status_total + per_page - 1) // per_page))
+        cur.execute(
+            f"""
+            SELECT f.id, f.subject, f.message, f.created_at, f.like_count, f.official_reply, f.official_replied_at,
+                   u.username, u.avatar_url, u.id as user_id
+            FROM user_feedback f
+            LEFT JOIN users u ON f.user_id = u.id
+            WHERE (%s = '' OR LOCATE(LOWER(%s), LOWER(f.subject)) > 0 OR LOCATE(LOWER(%s), LOWER(f.message)) > 0)
+                  {status_clauses[suggestion_status]}
+            ORDER BY {order}
+            LIMIT %s OFFSET %s
+            """,
+            (query, query, query, per_page + 1, (page - 1) * per_page),
+        )
+        feedbacks = cur.fetchall()
+    finally:
+        cur.close()
     has_next = len(feedbacks) > per_page
     feedbacks = feedbacks[:per_page]
-    cur.close()
 
     feedback_list = []
+    from community_staff import public_reply_ownership
+    owned_replies = public_reply_ownership('feedback', [row[0] for row in feedbacks if row[5] is not None])
     current_user_id = session.get("user_id")
     liked = set()
     if current_user_id and feedbacks:
@@ -4399,6 +4675,7 @@ def user_feedback():
                 "created_at": row[3],
                 "like_count": row[4] if row[4] else 0,
                 "official_reply": row[5],
+                "own_official_reply": fid in owned_replies,
                 "official_replied_at": row[6],
                 "username": row[7] or "Deleted User",
                 "avatar_url": row[8] or "",
@@ -4408,7 +4685,9 @@ def user_feedback():
         )
 
     return render_template(
-        "user/feedback.html", feedbacks=feedback_list, page=page, has_next=has_next
+        "user/feedback.html", feedbacks=feedback_list, page=page, has_next=has_next,
+        suggestion_total=suggestion_total, suggestion_answered=suggestion_answered,
+        suggestion_query=query, suggestion_sort=suggestion_sort, suggestion_status=suggestion_status,
     )
 
 
@@ -4610,20 +4889,35 @@ def delete_reply(reply_id):
 
 @app.route("/api/feedback/<int:feedback_id>/replies")
 def get_feedback_replies(feedback_id):
+    from community_staff import public_reply_ownership
+    from team_workspace import public_badge_kinds
+    after = request.args.get("after", 0, type=int)
+    if not 0 <= after <= 2**63 - 1:
+        abort(400)
+    page_size = 20
     cur = mysql.connection.cursor()
-    cur.execute(
-        """
-        SELECT r.id, r.message, r.created_at, u.username, u.avatar_url, u.id as user_id,
-               (SELECT COUNT(*) FROM reply_likes WHERE reply_id = r.id) as like_count
-        FROM feedback_replies r
-        LEFT JOIN users u ON r.user_id = u.id
-        WHERE r.feedback_id = %s
-        ORDER BY r.created_at ASC
-    """,
-        (feedback_id,),
-    )
-    rows = cur.fetchall()
-    cur.close()
+    try:
+        cur.execute(
+            """
+            SELECT r.id, r.message, r.created_at, u.username, u.avatar_url, u.id as user_id,
+                   (SELECT COUNT(*) FROM reply_likes WHERE reply_id = r.id) as like_count
+            FROM user_feedback f
+            JOIN feedback_replies r ON r.feedback_id = f.id
+            LEFT JOIN users u ON r.user_id = u.id
+            LEFT JOIN feedback_replies anchor ON anchor.id = %s AND anchor.feedback_id = f.id
+            WHERE f.id = %s
+              AND (%s = 0 OR r.created_at > anchor.created_at
+                          OR (r.created_at = anchor.created_at AND r.id > anchor.id))
+            ORDER BY r.created_at ASC, r.id ASC
+            LIMIT %s
+            """,
+            (after, feedback_id, after, page_size + 1),
+        )
+        rows = cur.fetchall()
+    finally:
+        cur.close()
+    has_more = len(rows) > page_size
+    rows = rows[:page_size]
 
     current_user_id = session.get("user_id")
     liked = set()
@@ -4639,6 +4933,8 @@ def get_feedback_replies(feedback_id):
         liked = {row[0] for row in cur.fetchall()}
         cur.close()
     replies = []
+    badges = public_badge_kinds(row[5] for row in rows)
+    owned_replies = public_reply_ownership('suggestion-thread', [row[0] for row in rows])
     for row in rows:
         rid = row[0]
         is_liked = rid in liked
@@ -4652,9 +4948,15 @@ def get_feedback_replies(feedback_id):
                 "user_id": row[5],
                 "like_count": row[6] if row[6] else 0,
                 "is_liked": is_liked,
+                "is_official": is_official_user(row[5]),
+                "staff_badge": badges.get(str(row[5])),
+                "own_official_reply": rid in owned_replies,
             }
         )
-    return jsonify(replies)
+    response = jsonify(replies)
+    if has_more:
+        response.headers["X-Next-Reply"] = str(rows[-1][0])
+    return response
 
 
 # ================== FEEDBACK EMAIL TEMPLATES ==================
@@ -4826,64 +5128,55 @@ def user_preferences():
 
     user_id = session["user_id"]
 
-    if request.method == "POST":
-        notify_new_books = "1" if request.form.get("notify_new_books") else "0"
-        favorite_categories = request.form.getlist("favorite_categories")
-        email_frequency = request.form.get("email_frequency", "weekly")
-
-        if email_frequency not in ("daily", "weekly", "off"):
-            email_frequency = "weekly"
-
-        categories_json = json.dumps(favorite_categories)
-
-        cur = mysql.connection.cursor()
+    cur = mysql.connection.cursor()
+    try:
+        cur.execute("SELECT level FROM categories ORDER BY level")
+        categories = [row[0] for row in cur.fetchall()]
+        if request.method == "POST":
+            selected = list(dict.fromkeys(request.form.getlist("favorite_categories")))
+            frequency = request.form.get("email_frequency")
+            notify = bool(request.form.get("notify_new_books"))
+            valid_choices = set(categories)
+            if frequency not in ("daily", "weekly", "off") or any(value not in valid_choices for value in selected):
+                return render_template("user/preferences.html", categories=categories,
+                                       pref=dict(notify_new_books=notify,
+                                                 favorite_categories=[value for value in selected if value in valid_choices],
+                                                 email_frequency=frequency),
+                                       preference_error="Choose an available frequency and categories from the list."), 400
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO user_preferences (user_id, notify_new_books, favorite_categories, email_frequency)
+                    VALUES (%s, %s, %s, %s)
+                    ON DUPLICATE KEY UPDATE notify_new_books = VALUES(notify_new_books),
+                        favorite_categories = VALUES(favorite_categories), email_frequency = VALUES(email_frequency)
+                    """,
+                    (user_id, int(notify), json.dumps(selected), frequency),
+                )
+                mysql.connection.commit()
+            except Exception:
+                mysql.connection.rollback()
+                raise
+            flash("Notification settings saved.", "success")
+            return redirect(url_for("user_preferences"))
         cur.execute(
-            """
-            INSERT INTO user_preferences (user_id, notify_new_books, favorite_categories, email_frequency)
-            VALUES (%s, %s, %s, %s)
-            ON DUPLICATE KEY UPDATE
-                notify_new_books = VALUES(notify_new_books),
-                favorite_categories = VALUES(favorite_categories),
-                email_frequency = VALUES(email_frequency)
-        """,
-            (user_id, notify_new_books, categories_json, email_frequency),
+            "SELECT notify_new_books, favorite_categories, email_frequency FROM user_preferences WHERE user_id = %s",
+            (user_id,),
         )
-        mysql.connection.commit()
+        row = cur.fetchone()
+    finally:
         cur.close()
 
-        flash("✅ Notification preferences saved successfully!", "success")
-        return redirect(url_for("user_preferences"))
-
-    cur = mysql.connection.cursor()
-    cur.execute(
-        """
-        SELECT notify_new_books, favorite_categories, email_frequency
-        FROM user_preferences
-        WHERE user_id = %s
-    """,
-        (user_id,),
-    )
-    row = cur.fetchone()
-    cur.close()
-
-    if row:
-        pref = {
-            "notify_new_books": bool(row[0]),
-            "favorite_categories": json.loads(row[1]) if row[1] else [],
-            "email_frequency": row[2] or "weekly",
-        }
-    else:
-        pref = {
-            "notify_new_books": True,
-            "favorite_categories": [],
-            "email_frequency": "weekly",
-        }
-
-    cur = mysql.connection.cursor()
-    cur.execute("SELECT level FROM categories ORDER BY level")
-    categories = [r[0] for r in cur.fetchall()]
-    cur.close()
-
+    topics = []
+    if row and row[1]:
+        try:
+            stored = json.loads(row[1])
+            if isinstance(stored, list):
+                topics = [topic for topic in stored if topic in categories]
+        except (TypeError, ValueError):
+            pass
+    pref = dict(notify_new_books=bool(row and row[0] in (1, "1")),
+                favorite_categories=topics, email_frequency=(row[2] or "weekly") if row else "weekly")
     return render_template("user/preferences.html", pref=pref, categories=categories)
 
 
@@ -5124,6 +5417,7 @@ def user_stats():
         longest=longest,
         unlocked_badges=unlocked_badges,
         current_badge=current_badge,
+        badges_view=request.args.get("view") == "badges",
     )
 
 
@@ -5135,6 +5429,8 @@ def edit_profile():
     uid = session["user_id"]
 
     if request.method == "POST":
+        from mysql.connector.errors import IntegrityError
+
         first_name = request.form.get("first_name", "").strip()
         last_name = request.form.get("last_name", "").strip()
         new_username = request.form.get("username", "").strip()
@@ -5167,103 +5463,75 @@ def edit_profile():
             flash(msg, "danger")
             return redirect(url_for("edit_profile"))
 
-        # ---------- Username format ----------
-        if new_username and not re.fullmatch(r"[A-Za-z0-9]{3,20}", new_username):
-            msg = (
-                "Username must be 3-20 letters and numbers only (no spaces or symbols)."
-            )
+        def profile_error(message, status=400):
             if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-                return jsonify({"error": msg}), 400
-            flash(msg, "danger")
-            return redirect(url_for("edit_profile"))
+                return jsonify(error=message), status
+            flash(message, "danger")
+            return redirect(url_for("edit_profile"), code=303)
 
-        # ---------- Avatar validation ----------
-        if avatar_file and allowed_image_file(avatar_file.filename):
-            avatar_data = avatar_file.read()
+        username_valid = not new_username or re.fullmatch(r"[A-Za-z0-9]{3,20}", new_username)
+        username_error = "New usernames must be 3–20 letters or numbers."
+        if not username_valid and new_username != session.get("user_name"):
+            return profile_error(username_error)
 
-            # Magic bytes check
+        if avatar_file and avatar_file.filename:
+            max_avatar_size = 10 * 1024 * 1024
+            if not allowed_image_file(avatar_file.filename):
+                return profile_error("Choose a JPEG, PNG, GIF or WebP avatar.")
+            avatar_data = avatar_file.read(max_avatar_size + 1)
+            if len(avatar_data) > max_avatar_size:
+                return profile_error("Avatar files must be 10 MB or smaller.")
             if not is_valid_image(avatar_data):
-                msg = "Invalid avatar image. Only JPEG, PNG, GIF, or WebP allowed."
-                if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-                    return jsonify({"error": msg}), 400
-                flash(msg, "danger")
-                return redirect(url_for("edit_profile"))
-
-            # Size check (original)
-            if len(avatar_data) > 10 * 1024 * 1024:
-                msg = "Avatar must be under 10MB."
-                if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-                    return jsonify({"error": msg}), 400
-                flash(msg, "danger")
-                return redirect(url_for("edit_profile"))
-
-            # Compress + final size check
-            avatar_data = compress_image(avatar_data, max_size=(200, 200), quality=80)
-            if len(avatar_data) > 2 * 1024 * 1024:
-                msg = "Avatar must be under 2MB after compression."
-                if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-                    return jsonify({"error": msg}), 400
-                flash(msg, "danger")
-                return redirect(url_for("edit_profile"))
-
-            avatar_key = generate_r2_key(
-                "avatars", f"user_{uid}_{int(datetime.now().timestamp())}", ".jpg"
-            )
+                return profile_error("Choose a valid JPEG, PNG, GIF or WebP avatar.")
             try:
-                avatar_url = upload_to_r2(
-                    avatar_data, avatar_key, content_type="image/jpeg"
+                avatar_data = compress_image(avatar_data, max_size=(200, 200), quality=80)
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+                return profile_error("The avatar could not be read. Choose a different image.")
+            if len(avatar_data) > 2 * 1024 * 1024:
+                return profile_error("The avatar is too large after compression.")
+            avatar_key = generate_r2_key("avatars", f"user_{uid}", ".jpg")
+            try:
+                avatar_url = upload_to_r2(avatar_data, avatar_key, content_type="image/jpeg")
+            except Exception:
+                app.logger.warning("Profile avatar upload failed.")
+                return profile_error("Avatar upload failed. Please try again.", 503)
+            if not avatar_url:
+                return profile_error("Avatar upload could not be confirmed. Please try again.", 503)
+
+        try:
+            with app.extensions["account_store"].transaction() as cur:
+                cur.execute("SELECT username, username_changed_at FROM users WHERE id=%s FOR UPDATE", (uid,))
+                current = cur.fetchone()
+                if not current:
+                    raise AuthError("Account not found.", 404)
+                stored_name, last_changed = current
+                if new_username and new_username != stored_name:
+                    if not username_valid:
+                        raise AuthError(username_error)
+                    if last_changed and (datetime.utcnow() - last_changed).days < 30:
+                        raise AuthError("You can change your username only once every 30 days.", 409)
+                    cur.execute("SELECT id FROM users WHERE username=%s AND id!=%s", (new_username, uid))
+                    if cur.fetchone():
+                        raise AuthError("Username already taken. Please choose another.", 409)
+                    cur.execute("UPDATE users SET username=%s, username_changed_at=NOW() WHERE id=%s",
+                                (new_username, uid))
+                    stored_name = new_username
+
+                cur.execute(
+                    """
+                    UPDATE users
+                    SET first_name=%s, last_name=%s, bio=%s, social_links=%s,
+                        avatar_url=COALESCE(%s, avatar_url)
+                    WHERE id=%s
+                    """,
+                    (first_name, last_name, bio, social_links, avatar_url, uid),
                 )
-            except Exception as e:
-                app.logger.error(f"Avatar R2 upload failed: {e}")
-                msg = "Avatar upload failed. Please try again."
-                if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-                    return jsonify({"error": msg}), 500
-                flash(msg, "danger")
-                return redirect(url_for("edit_profile"))
+        except AuthError as error:
+            return profile_error(str(error), error.status)
+        except IntegrityError:
+            return profile_error("We could not save that username. Check its availability and retry.", 409)
 
-        cur = mysql.connection.cursor()
-
-        # ---------- Username change check ----------
-        if new_username and new_username != session.get("user_name"):
-            # Duplicate check
-            cur.execute(
-                "SELECT id FROM users WHERE username = %s AND id != %s",
-                (new_username, uid),
-            )
-            if cur.fetchone():
-                cur.close()
-                flash("Username already taken. Please choose another.", "danger")
-                return redirect(url_for("edit_profile"))
-
-            # 30-day limit
-            cur.execute("SELECT username_changed_at FROM users WHERE id = %s", (uid,))
-            row = cur.fetchone()
-            last_changed = row[0] if row else None
-            if last_changed and (datetime.utcnow() - last_changed).days < 30:
-                cur.close()
-                flash("You can change your username only once every 30 days.", "danger")
-                return redirect(url_for("edit_profile"))
-
-            cur.execute(
-                "UPDATE users SET username = %s, username_changed_at = NOW() WHERE id = %s",
-                (new_username, uid),
-            )
-            mysql.connection.commit()
-            session["user_name"] = new_username
-
-        # ---------- Update profile fields ----------
-        cur.execute(
-            """
-            UPDATE users
-            SET first_name = %s, last_name = %s, bio = %s, social_links = %s,
-                avatar_url = COALESCE(%s, avatar_url)
-            WHERE id = %s
-        """,
-            (first_name, last_name, bio, social_links, avatar_url, uid),
-        )
-        mysql.connection.commit()
-        cur.close()
-
+        session["user_name"] = stored_name
         # ---------- Session update (ek hi baar) ----------
         full_name = (first_name + " " + last_name).strip()
         session["user_display_name"] = full_name or session.get("user_name")
@@ -5290,6 +5558,8 @@ def edit_profile():
     )
     row = cur.fetchone()
     cur.close()
+    if not row:
+        abort(404)
     profile = {
         "first_name": row[0] or "",
         "last_name": row[1] or "",
@@ -5304,85 +5574,85 @@ def edit_profile():
 # ================== NOTIFICATIONS PAGE ==================
 @app.route("/user/notifications")
 def user_notifications():
-    if "user_id" not in session:
+    from notification_text import notification_rows
+    user_id = session.get("user_id")
+    if not user_id:
         return redirect(url_for("user_login"))
 
+    library_types = "'approval', 'rejection', 'new_book'"
+    community_types = "'general_comment', 'reply'"
+    filters = {
+        "all": "",
+        "unread": " AND is_read = 0",
+        "library": f" AND type IN ({library_types})",
+        "community": f" AND type IN ({community_types})",
+        "system": f" AND COALESCE(type, '') NOT IN ({library_types}, {community_types})",
+    }
+    selected = request.args.get("filter", "all")
+    if selected not in filters:
+        selected = "all"
+    per_page = 20
+    page = max(1, request.args.get("page", 1, type=int))
     cur = mysql.connection.cursor()
-    cur.execute(
-        """
-        SELECT id, message, link, is_read, created_at, type, metadata
-        FROM notifications
-        WHERE user_id = %s
-        ORDER BY created_at DESC
-    """,
-        (session["user_id"],),
-    )
-    rows = cur.fetchall()
-    cur.close()
+    try:
+        cur.execute(
+            f"""
+            SELECT COUNT(*),
+                COALESCE(SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN type IN ({library_types}) THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN type IN ({community_types}) THEN 1 ELSE 0 END), 0)
+            FROM notifications WHERE user_id = %s
+            """,
+            (user_id,),
+        )
+        total, unread, library, community = map(int, cur.fetchone())
+        counts = dict(all=total, unread=unread, library=library, community=community, system=total-library-community)
+        filtered_total = counts[selected]
+        page = min(page, max(1, (filtered_total + per_page - 1) // per_page))
+        cur.execute(
+            f"""
+            SELECT id, message, link, is_read, created_at, type, metadata
+            FROM notifications
+            WHERE user_id = %s{filters[selected]}
+            ORDER BY created_at DESC, id DESC
+            LIMIT %s OFFSET %s
+            """,
+            (user_id, per_page + 1, (page - 1) * per_page),
+        )
+        rows = cur.fetchall()
+        notifications = notification_rows(cur, rows[:per_page])
+    finally:
+        cur.close()
 
-    enriched = []
-    for row in rows:
-        notif = {
-            "id": row[0],
-            "message": row[1],
-            "link": row[2],
-            "is_read": row[3],
-            "created_at": row[4],
-            "type": row[5] or "info",
-            "metadata": json.loads(row[6]) if row[6] else {},
-        }
-        if notif["type"] in ("approval", "rejection"):
-            uid = notif["metadata"].get("uploader_id")
-            bid = notif["metadata"].get("book_id")
-            notif["book_cover"] = None
-            notif["actor_name"] = None
-            if uid:
-                cur = mysql.connection.cursor()
-                cur.execute(
-                    "SELECT first_name, last_name, username, avatar_url FROM users WHERE id = %s",
-                    (uid,),
-                )
-                u = cur.fetchone()
-                cur.close()
-                if u:
-                    full = f"{(u[0] or chr(32)).strip()} {(u[1] or chr(32)).strip()}".strip()
-                    notif["actor_name"] = full or (u[2] or "User")
-                    notif["avatar_url"] = u[3]
-                else:
-                    notif["avatar_url"] = None
-                notif["is_official_actor"] = is_official_user(uid)
-            else:
-                notif["avatar_url"] = None
-                notif["is_official_actor"] = False
-            if bid:
-                cur = mysql.connection.cursor()
-                cur.execute("SELECT image_url FROM documents WHERE id = %s", (bid,))
-                b = cur.fetchone()
-                cur.close()
-                notif["book_cover"] = b[0] if b else None
-        elif notif["type"] in ("general_comment", "reply"):
-            uid = notif["metadata"].get("actor_user_id")
-            if uid:
-                cur = mysql.connection.cursor()
-                cur.execute(
-                    "SELECT username, avatar_url FROM users WHERE id = %s", (uid,)
-                )
-                user = cur.fetchone()
-                cur.close()
-                notif["actor_name"] = user[0] if user else "Unknown"
-                notif["avatar_url"] = user[1] if user else None
-                notif["is_official_actor"] = is_official_user(uid)
-            else:
-                notif["actor_name"] = "Someone"
-                notif["avatar_url"] = None
-                notif["is_official_actor"] = False
-        else:
-            notif["avatar_url"] = None
-            notif["is_official_actor"] = False
+    return render_template("user/notifications.html", notifications=notifications,
+                           inbox_page=page, inbox_filter=selected, inbox_has_next=len(rows) > per_page,
+                           inbox_total=total, inbox_unread=unread, inbox_counts=counts,
+                           inbox_pages=max(1, (filtered_total + per_page - 1) // per_page))
 
-        enriched.append(notif)
 
-    return render_template("user/notifications.html", notifications=enriched)
+@app.get("/user/notifications/<int:notification_id>")
+def user_notification_detail(notification_id):
+    from notification_text import notification_rows
+
+    user_id = session.get("user_id")
+    if not user_id:
+        return redirect(url_for("user_login"))
+    cursor = mysql.connection.cursor()
+    try:
+        cursor.execute(
+            """
+            SELECT id, message, link, is_read, created_at, type, metadata
+            FROM notifications WHERE id = %s AND user_id = %s
+            """,
+            (notification_id, user_id),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            abort(404)
+        notice = notification_rows(cursor, (row,))[0]
+    finally:
+        cursor.close()
+    return render_template("user/notification_detail.html", notice=notice, **notice)
 
 
 # ================== NOTIFICATIONS API ==================
@@ -5391,153 +5661,87 @@ def unread_notification_count():
     if "user_id" not in session:
         return jsonify({"count": 0})
     cur = mysql.connection.cursor()
-    cur.execute(
-        "SELECT COUNT(*) FROM notifications WHERE user_id=%s AND is_read=0",
-        (session["user_id"],),
-    )
-    count = cur.fetchone()[0]
-    cur.close()
+    try:
+        cur.execute("SELECT COUNT(*) FROM notifications WHERE user_id=%s AND is_read=0", (session["user_id"],))
+        count = cur.fetchone()[0]
+    finally:
+        cur.close()
     return jsonify({"count": count})
 
 
 @app.route("/api/notifications")
 def get_notifications():
+    from notification_text import notification_rows
     if "user_id" not in session:
         return jsonify(error="Login required"), 401
+    user_id = session["user_id"]
+    compact = request.args.get("view") == "preview"
     cur = mysql.connection.cursor()
-    cur.execute(
-        """
-        SELECT id, message, link, is_read, created_at, type, metadata
-        FROM notifications
-        WHERE user_id = %s
-        ORDER BY created_at DESC LIMIT 20
-    """,
-        (session["user_id"],),
-    )
-    rows = cur.fetchall()
-    cur.close()
-
-    result = []
-    for row in rows:
-        notif = {
-            "id": row[0],
-            "message": row[1],
-            "link": row[2],
-            "is_read": bool(row[3]),
-            "created_at": str(row[4]),
-            "type": row[5] or "info",
-            "metadata": json.loads(row[6]) if row[6] else {},
-        }
-        if notif["type"] in ("approval", "rejection"):
-            uid = session["user_id"]
-            bid = notif["metadata"].get("book_id")
-            cur = mysql.connection.cursor()
-            cur.execute(
-                "SELECT first_name, last_name, username FROM users WHERE id = %s",
-                (uid,),
-            )
-            me = cur.fetchone()
-            if me:
-                full = (
-                    f"{(me[0] or chr(32)).strip()} {(me[1] or chr(32)).strip()}".strip()
-                )
-                notif["actor_name"] = full or (me[2] or "You")
-            else:
-                notif["actor_name"] = "You"
-            if bid:
-                cur.execute("SELECT image_url FROM documents WHERE id = %s", (bid,))
-                b = cur.fetchone()
-                notif["book_cover"] = b[0] if b else None
-            else:
-                notif["book_cover"] = None
-            cur.close()
-            notif["is_official_actor"] = False
-        elif notif["type"] in ("general_comment", "reply"):
-            actor_id = notif["metadata"].get("actor_user_id")
-            if actor_id:
-                cur = mysql.connection.cursor()
-                cur.execute(
-                    "SELECT first_name, last_name, username, avatar_url FROM users WHERE id = %s",
-                    (actor_id,),
-                )
-                user = cur.fetchone()
-                cur.close()
-                if user:
-                    full = f"{(user[0] or chr(32)).strip()} {(user[1] or chr(32)).strip()}".strip()
-                    notif["actor_name"] = full or (user[2] or "Someone")
-                    notif["actor_avatar"] = user[3]
-                else:
-                    notif["actor_name"] = "Unknown"
-                    notif["actor_avatar"] = None
-                notif["is_official_actor"] = is_official_user(actor_id)
-            else:
-                notif["actor_name"] = "Someone"
-                notif["actor_avatar"] = None
-                notif["is_official_actor"] = False
-        else:
-            notif["is_official_actor"] = False
-
-        result.append(notif)
-
-    ids = {n.get("metadata", {}).get("book_id") for n in result}
-    ids = [bid for bid in ids if isinstance(bid, int)]
-    if ids:
-        cur = mysql.connection.cursor()
+    try:
         cur.execute(
-            "SELECT id,title,image_url FROM documents WHERE id IN ("
-            + ",".join(["%s"] * len(ids))
-            + ")",
-            tuple(ids),
+            "SELECT id, message, link, is_read, created_at, type, metadata FROM notifications "
+            "WHERE user_id = %s ORDER BY created_at DESC, id DESC LIMIT %s",
+            (user_id, 6 if compact else 20),
         )
-        books = {r[0]: r for r in cur.fetchall()}
+        rows = cur.fetchall()
+        if compact:
+            cur.execute("SELECT COUNT(*) FROM notifications WHERE user_id=%s AND is_read=0", (user_id,))
+            unread = int(cur.fetchone()[0])
+            fields = ("id", "message", "is_read", "created_at", "time_label", "type", "display_kind",
+                      "title", "label", "tone", "glyph")
+            items = [{key: item[key] for key in fields} for item in notification_rows(cur, rows, resolve_links=False)]
+            return jsonify(items=items, unread=unread)
+        return jsonify(notification_rows(cur, rows, official_actor=is_official_user))
+    finally:
         cur.close()
-        for notification in result:
-            book = books.get(notification.get("metadata", {}).get("book_id"))
-            if book:
-                notification.update(book_title=book[1], book_cover=book[2])
-    return jsonify(result)
+
+
+def _apply_notification_action(connection, user_id, sql, params, notice_id=None):
+    cursor = connection.cursor()
+    try:
+        cursor.execute(sql, params)
+        if notice_id is not None and cursor.rowcount == 0:
+            cursor.execute("SELECT id FROM notifications WHERE id=%s AND user_id=%s", (notice_id, user_id))
+            if not cursor.fetchone():
+                connection.rollback()
+                return jsonify(error="Notification not found."), 404
+        cursor.execute("SELECT COUNT(*) FROM notifications WHERE user_id=%s AND is_read=0", (user_id,))
+        unread = int(cursor.fetchone()[0])
+        connection.commit()
+        return jsonify(success=True, unread=unread)
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        cursor.close()
 
 
 @app.route("/api/notifications/<int:notif_id>/read", methods=["POST"])
 def mark_notification_read(notif_id):
     if "user_id" not in session:
-        return jsonify({"error": "Unauthorized"}), 401
-    cur = mysql.connection.cursor()
-    cur.execute(
-        "UPDATE notifications SET is_read=1 WHERE id=%s AND user_id=%s",
-        (notif_id, session["user_id"]),
-    )
-    mysql.connection.commit()
-    cur.close()
-    return jsonify({"success": True})
+        return jsonify(error="Unauthorized"), 401
+    owner = session["user_id"]
+    return _apply_notification_action(mysql.connection, owner,
+                                      "UPDATE notifications SET is_read=1 WHERE id=%s AND user_id=%s AND is_read=0",
+                                      (notif_id, owner), notice_id=notif_id)
 
 
 @app.route("/api/notifications/<int:notif_id>/delete", methods=["POST"])
 def delete_notification(notif_id):
     if "user_id" not in session:
-        return jsonify({"error": "Unauthorized"}), 401
-    cur = mysql.connection.cursor()
-    cur.execute(
-        "DELETE FROM notifications WHERE id=%s AND user_id=%s",
-        (notif_id, session["user_id"]),
-    )
-    mysql.connection.commit()
-    cur.close()
-    return jsonify({"success": True})
+        return jsonify(error="Unauthorized"), 401
+    owner = session["user_id"]
+    return _apply_notification_action(mysql.connection, owner, "DELETE FROM notifications WHERE id=%s AND user_id=%s",
+                                      (notif_id, owner), notice_id=notif_id)
 
 
 @app.route("/api/notifications/read-all", methods=["POST"])
 def mark_all_notifications_read():
     if "user_id" not in session:
-        return jsonify({"error": "Unauthorized"}), 401
-    cur = mysql.connection.cursor()
-    cur.execute(
-        "UPDATE notifications SET is_read=1 WHERE user_id=%s AND is_read=0",
-        (session["user_id"],),
-    )
-    mysql.connection.commit()
-    cur.close()
-    return jsonify({"success": True})
+        return jsonify(error="Unauthorized"), 401
+    owner = session["user_id"]
+    return _apply_notification_action(mysql.connection, owner, "UPDATE notifications SET is_read=1 WHERE user_id=%s AND is_read=0",
+                                      (owner,))
 
 
 # ================== LEADERBOARD ==================
@@ -5681,6 +5885,10 @@ def leaderboard():
 @app.route("/book/<slug>/<int:book_id>/comments", methods=["GET"])
 @limiter.limit(USER_ACTION_RATELIMIT)
 def get_comments(book_id, slug=None):
+    from community_presentation import official_review_reply_body
+    from community_staff import public_reply_ownership
+    from team_workspace import public_badge_kinds
+
     cur = mysql.connection.cursor()
     cur.execute(
         """
@@ -5692,19 +5900,26 @@ def get_comments(book_id, slug=None):
     )
     comments = cur.fetchall()
     cur.close()
-    comment_list = [
-        {
-            "id": r[0],
-            "comment": r[1],
-            "parent_id": r[2],
-            "created_at": str(r[3]),
-            "username": r[4],
-            "avatar_url": r[5],
-            "user_id": r[6],
-            "is_official": is_official_user(r[6]),
-        }
-        for r in comments
-    ]
+    comment_list = []
+    badges = public_badge_kinds(row[6] for row in comments)
+    owned = public_reply_ownership('review', [row[0] for row in comments if row[2] is not None and row[2]<0])
+    owned.update(public_reply_ownership('comment', [row[0] for row in comments if row[2] and row[2]>0]))
+    for comment_id, text, parent_id, date, username, avatar, user_id in comments:
+        official = is_official_user(user_id)
+        if official and parent_id is not None and parent_id < 0:
+            text = official_review_reply_body(text)
+        comment_list.append({
+            "id": comment_id,
+            "comment": text,
+            "parent_id": parent_id,
+            "created_at": str(date),
+            "username": username,
+            "avatar_url": avatar,
+            "user_id": user_id,
+            "is_official": official,
+            "staff_badge": badges.get(str(user_id)),
+            "own_official_reply": comment_id in owned,
+        })
     return jsonify(comment_list)
 
 
@@ -5724,26 +5939,24 @@ def add_comment(book_id, slug=None):
     if parent_id is not None and (type(parent_id) is not int or parent_id < 1):
         return jsonify({"error": "Invalid parent comment"}), 400
 
-    cur = mysql.connection.cursor()
-    cur.execute("SELECT id FROM documents WHERE id=%s AND approved=1", (book_id,))
-    if not cur.fetchone():
-        cur.close()
-        return jsonify({"error": "Book not found"}), 404
-    if parent_id is not None:
-        cur.execute(
-            "SELECT id FROM book_comments WHERE id=%s AND book_id=%s AND parent_id IS NULL",
-            (parent_id, book_id),
-        )
+    from account_store import Store
+
+    with Store(mysql).transaction() as cur:
+        cur.execute("SELECT id FROM documents WHERE id=%s AND approved=1", (book_id,))
         if not cur.fetchone():
-            cur.close()
-            return jsonify({"error": "Parent comment not found for this book"}), 400
-    cur.execute(
-        "INSERT INTO book_comments (book_id, user_id, parent_id, comment) VALUES (%s, %s, %s, %s)",
-        (book_id, session["user_id"], parent_id, comment),
-    )
-    mysql.connection.commit()
-    new_comment_id = cur.lastrowid
-    cur.close()
+            return jsonify({"error": "Book not found"}), 404
+        if parent_id is not None:
+            cur.execute(
+                "SELECT id FROM book_comments WHERE id=%s AND book_id=%s AND parent_id IS NULL FOR UPDATE",
+                (parent_id, book_id),
+            )
+            if not cur.fetchone():
+                return jsonify({"error": "Parent comment not found for this book"}), 400
+        cur.execute(
+            "INSERT INTO book_comments (book_id, user_id, parent_id, comment) VALUES (%s, %s, %s, %s)",
+            (book_id, session["user_id"], parent_id, comment),
+        )
+        new_comment_id = cur.lastrowid
 
     award_points(session["user_id"], 2, book_id)
 
@@ -5957,112 +6170,19 @@ def notification_digest(digest_type):
 
 
 def make_digest_email(books):
-    """Build a DocoDive-styled new-books digest email (HTML string)."""
-
-    book_cards = ""
+    """Use the shared transactional identity for genuine catalogue additions."""
+    cards=[]
     for book in books:
-        image_url = book.get("image_url") or ""
-        image_tag = ""
-        if image_url:
-            image_tag = f"""
-                <img src="{_safe(image_url)}" alt="{_safe(book.get('title', 'Book'))}"
-                     style="display:block;width:56px;height:70px;object-fit:cover;border-radius:8px;margin-right:14px;" />
-            """
-
-        book_cards += f"""
-            <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0"
-                   style="width:100%;margin-bottom:16px;border:1px solid #E5E7EB;border-left:5px solid {BRAND_COLOR};border-radius:14px;background:#FFFFFF;">
-              <tr>
-                <td style="padding:18px 20px;">
-                  <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0">
-                    <tr>
-                      <td valign="top" width="70" style="width:70px;">
-                        {image_tag}
-                      </td>
-                      <td valign="top" style="padding-left:{'0' if image_url else '0'};">
-                        <span style="display:inline-block;padding:5px 10px;border-radius:999px;color:{BRAND_COLOR};background:{BRAND_LIGHT};font-size:10px;line-height:14px;font-weight:800;letter-spacing:.7px;text-transform:uppercase;">
-                          {_safe(book.get('category', ''))}
-                        </span>
-                        <div style="margin-top:9px;color:{BRAND_DARK};font-size:17px;line-height:23px;font-weight:800;">
-                          {_safe(book.get('title', ''))}
-                        </div>
-                        <div style="margin-top:4px;color:#9CA3AF;font-size:12px;line-height:18px;">
-                          By {_safe(book.get('author', ''))}
-                        </div>
-                        <p style="margin:10px 0 0;color:#4B5563;font-size:13px;line-height:20px;">
-                          {_safe(book.get('description', ''))}
-                        </p>
-                        <a href="{f"{request.host_url.rstrip('/')}/book/{book.get('slug') or book.get('id')}/{book.get('id')}"}"
-                           style="display:inline-block;margin-top:14px;padding:11px 18px;background:{BRAND_COLOR};color:#FFFFFF;border-radius:9px;text-decoration:none;font-size:12px;line-height:16px;font-weight:800;">
-                          Explore Book →
-                        </a>
-                      </td>
-                    </tr>
-                  </table>
-                </td>
-              </tr>
-            </table>
-        """
-
-    return f"""
-        <!doctype html>
-        <html lang="en">
-        <head>
-          <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>DocoDive — New Books</title>
-        </head>
-        <body style="margin:0;padding:0;background:#EEF2FF;font-family:Arial,Helvetica,sans-serif;color:#111827;">
-          <div style="display:none;max-height:0;overflow:hidden;opacity:0;">Fresh books and resources have been added to DocoDive.</div>
-          <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="width:100%;background:#EEF2FF;">
-            <tr>
-              <td align="center" style="padding:34px 12px;">
-                <table role="presentation" width="600" border="0" cellpadding="0" cellspacing="0"
-                       style="width:600px;max-width:600px;background:#FFFFFF;border-radius:20px;overflow:hidden;box-shadow:0 16px 48px rgba(79,70,229,0.15);">
-                  <tr>
-                    <td style="padding:30px 40px;background:#111827;">
-                      <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0">
-                        <tr>
-                          <td width="48" valign="middle" style="width:48px;">
-                            <div style="width:48px;height:48px;line-height:48px;text-align:center;border-radius:14px;background:#6366F1;color:#FFFFFF;font-size:24px;font-weight:900;">D</div>
-                          </td>
-                          <td valign="middle" style="padding-left:14px;">
-                            <div style="color:#FFFFFF;font-size:22px;line-height:26px;font-weight:900;">DocoDive</div>
-                            <div style="margin-top:4px;color:#C7D2FE;font-size:12px;line-height:17px;">Free knowledge. Endless discovery.</div>
-                          </td>
-                          <td align="right" valign="middle">
-                            <span style="display:inline-block;padding:7px 12px;border-radius:999px;background:#312E81;color:#FFFFFF;font-size:11px;font-weight:800;">📚 NEW</span>
-                          </td>
-                        </tr>
-                      </table>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td style="padding:40px 40px 34px;">
-                      <span style="display:inline-block;padding:7px 12px;border-radius:999px;background:#EEF2FF;color:#4F46E5;font-size:11px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;">✨ Fresh Arrivals</span>
-                      <h1 style="margin:16px 0 10px;color:#111827;font-size:30px;line-height:38px;font-weight:900;">New books are here.</h1>
-                      <p style="margin:0 0 28px;color:#6B7280;font-size:15px;line-height:24px;">We've added new books based on your selected categories.</p>
-                      {book_cards}
-                      <div style="margin-top:30px;padding-top:24px;border-top:1px solid #E5E7EB;text-align:center;">
-                        <div style="color:#111827;font-size:15px;font-weight:800;">Ready to explore more?</div>
-                        <a href="{url_for('home', _external=True)}" style="display:inline-block;margin-top:14px;padding:13px 22px;background:#111827;color:#FFFFFF;border-radius:10px;text-decoration:none;font-size:13px;font-weight:800;">Visit DocoDive</a>
-                      </div>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td style="padding:22px 40px;background:#F9FAFB;border-top:1px solid #E5E7EB;text-align:center;">
-                      <div style="color:#374151;font-size:12px;font-weight:700;">DocoDive</div>
-                      <div style="margin-top:4px;color:#9CA3AF;font-size:11px;">Free knowledge. Built for curious minds.</div>
-                      <div style="margin-top:8px;color:#C7C9CE;font-size:10px;">© 2026 DocoDive. All rights reserved.</div>
-                    </td>
-                  </tr>
-                </table>
-              </td>
-            </tr>
-          </table>
-        </body>
-        </html>
-    """
+        title=_safe(book.get("title") or "Untitled book")
+        author=_safe(book.get("author") or "Unknown author")
+        category=_safe(book.get("category") or "Library")
+        description=_safe((book.get("description") or "")[:400])
+        link=url_for("book_detail",slug=book.get("slug") or str(book.get("id")),book_id=book.get("id"),_external=True)
+        cards.append(f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:20px 0;border:1px solid #D9E0EF;border-radius:12px;"><tr><td style="padding:20px;"><p style="margin:0;color:#7056AD;font-size:12px;">&#128214; {category}</p><h2 style="margin:10px 0;color:#17223D;font-size:20px;line-height:28px;">{title}</h2><p style="color:#52617A;">By {author}</p><p style="color:#52617A;line-height:24px;">{description}</p>{_email_button(link,"View book")}</td></tr></table>')
+    content='<p>New additions for your reading list. Open a title to explore the book and reader feedback.</p>'+''.join(cards)
+    content+=_email_button(url_for("home",_external=True),"Explore the library")
+    content+=f'<p style="font-size:14px;line-height:22px;">Manage book emails in your <a href="{_safe(url_for("user_preferences",_external=True))}">notification preferences</a>.</p>'
+    return _email_layout("New books on DocoDive", "Your reading update", "Find your next read", content)
 
 
 def _digest_scheduler_loop():
@@ -6144,8 +6264,22 @@ def redirect_legacy_resources():
 
 # Register after public routes; new services perform no startup database writes.
 from account_routes import register_accounts, start_account_scheduler
+from reader_signup import ReaderSignup
 
 register_accounts(app, globals())
+from assessment_routes import register_assessment
+
+register_assessment(app, limiter, schema_check=require_assessment)
+app.extensions["reader_recovery"] = ReaderRecovery(
+    app.extensions["account_store"], app.extensions["studio_auth"], send_email_notification
+)
+app.extensions["reader_signup"] = ReaderSignup(
+    app.extensions["account_store"], app.config["SECRET_KEY"], send_email_notification,
+    app.extensions["account_lifecycle"], app.extensions["studio_auth"].throttle,
+    _signup_username_allowed, _signup_welcome_message,
+)
+from team_workspace import register_team_workspace
+register_team_workspace(app, globals())
 
 # Register after user routes so legacy endpoint names remain available.
 from admin.admin_routes import register_admin

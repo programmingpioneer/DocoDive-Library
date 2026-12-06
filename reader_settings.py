@@ -1,19 +1,23 @@
 """Reader credential changes with the same session revocation as account deletion."""
 
-from datetime import datetime
-from password_security import generate_password_hash, check_password_hash
+import hmac
+
+from password_security import generate_password_hash, check_password_hash, validate_reader_password
+from reader_recovery import LINK_PURPOSE, reset_address_digest, reset_digest
 from studio_auth import AuthError
 
 
 class ReaderSettings:
     def __init__(self, store, auth, lifecycle, clock=None):
         self.store, self.auth, self.lifecycle = store, auth, lifecycle
-        self.clock = clock or datetime.now
+        self.clock = clock or auth.clock
 
     @staticmethod
     def validate_new(password, confirmation):
-        if not isinstance(password, str) or not 8 <= len(password) <= 128:
-            raise AuthError("Choose a password with 8–128 characters.")
+        try:
+            validate_reader_password(password)
+        except ValueError as error:
+            raise AuthError(str(error)) from error
         if password != confirmation:
             raise AuthError("The new passwords do not match.")
 
@@ -42,33 +46,28 @@ class ReaderSettings:
             self.invalidate(cur, uid, user[1])
         self.auth.audit("reader_password_changed", uid)
 
-    def reset_available(self, token):
-        if not isinstance(token, str) or not token or len(token) > 256:
-            return False
-        row = self.store.query(
-            "SELECT expires_at FROM password_resets WHERE token=%s", (token,), one=True
-        )
-        return bool(row and row[0] and row[0] > self.clock())
-
     def reset_password(self, token, password, confirmation):
         self.validate_new(password, confirmation)
-        if not self.reset_available(token):
-            raise AuthError("This reset link is invalid or has expired. Request a new link.")
-        row = self.store.query(
-            "SELECT u.id FROM users u JOIN password_resets r ON r.email=u.email WHERE r.token=%s",
-            (token,), one=True,
-        )
+        invalid = "This reset link is invalid or has expired. Start password recovery again."
+        key = reset_digest(self.auth, token)
+        if not key:
+            raise AuthError(invalid)
+        row = self.store.query("SELECT user_id FROM security_otp WHERE challenge_id=%s AND purpose=%s "
+                               "AND sent=1 AND consumed_at IS NULL AND expires_at>%s",
+                               (key, LINK_PURPOSE, self.clock()), one=True)
         if not row:
-            raise AuthError("This reset link is invalid or has expired. Request a new link.")
+            raise AuthError(invalid)
         uid = row[0]
         with self.store.transaction() as cur:
             # Lock the user first, as in change_password, then recheck the token.
             cur.execute("SELECT email FROM users WHERE id=%s FOR UPDATE", (uid,))
             user = cur.fetchone()
-            cur.execute("SELECT email,expires_at FROM password_resets WHERE token=%s FOR UPDATE", (token,))
+            cur.execute("SELECT expires_at,binding_hash FROM security_otp WHERE challenge_id=%s AND purpose=%s "
+                        "AND user_id=%s AND sent=1 AND consumed_at IS NULL FOR UPDATE", (key, LINK_PURPOSE, uid))
             reset = cur.fetchone()
-            if not user or not reset or reset[0] != user[0] or reset[1] <= self.clock():
-                raise AuthError("This reset link is invalid or has expired. Request a new link.")
+            if (not user or not reset or reset[0] <= self.clock()
+                    or not hmac.compare_digest(reset[1], reset_address_digest(self.auth, user[0]))):
+                raise AuthError(invalid)
             cur.execute("UPDATE users SET password=%s WHERE id=%s", (generate_password_hash(password), uid))
             self.invalidate(cur, uid, user[0])
-        self.auth.audit("reader_password_reset", uid)
+        self.auth.audit("reader_password_reset")

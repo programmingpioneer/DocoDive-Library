@@ -1,0 +1,91 @@
+{% from 'admin/_icons.html' import icon %}
+{% from 'shared/_navbar_avatar.html' import navbar_avatar %}
+{% from 'admin/_workspace_notices.html' import workspace_flashes,workspace_notice %}
+{% from 'team/_support_navigation.html' import support_brand,shortcuts %}
+{% set current_support='inbox' if request.endpoint=='team.dashboard' and filters is defined and filters and filters.mode=='inbox' else {'team.dashboard':'overview','team.inbox':'inbox','team.my_replies':'replies','team.support_tickets':'tickets','team.support_ticket':'tickets','team.help_articles':'help','team.help_article':'help','team.reports':'reports','team.reports_export':'reports'}.get(request.endpoint) %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  {% include 'shared/_experience_init.html' %}
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="csrf-token" content="{{ session.get('_csrf_token','') }}">
+  <title>{% block title %}Official Support · DocoDive{% endblock %}</title>
+  <link rel="icon" href="{{ url_for('static',filename='images/workspace-favicon.png') }}">
+  {% include 'shared/_experience_assets.html' %}
+  <link rel="stylesheet" href="{{ url_for('static',filename='css/design-system.css') }}">
+  {% include 'admin/_workspace_styles.html' %}
+  {% if team_user %}<link rel="stylesheet" href="{{ url_for('static',filename='css/support-shell.css',v='20261127-s07') }}">{% endif %}
+  {% block extra_css %}{% endblock %}
+</head>
+<body class="studio-app team-app" data-workspace="support"{% if team_user and not config.get('UI_PREVIEW') %} data-team-heartbeat="{{ url_for('team.heartbeat') }}"{% endif %}>
+  {% include 'team/_skeleton.html' %}
+  <a class="studio-skip" href="#team-main">Skip to content</a>
+  {% if team_user %}
+  <button class="studio-menu-scrim" type="button" aria-label="Close navigation" tabindex="-1"></button>
+  <aside class="studio-sidebar" id="studio-sidebar" aria-label="Support navigation">
+    <a class="studio-brand" href="{{ url_for('team.dashboard') }}" aria-label="Official Support overview">
+      <span class="studio-brand-mark">{{ icon('shield') }}</span><span class="studio-brand-label">DocoDive<small>Official Support</small></span>
+    </a>
+    {% block drawer_controls %}<button type="button" class="studio-icon-button support-drawer-close" data-studio-drawer-close aria-label="Close navigation">{{ icon('x') }}</button>{% endblock %}
+    <nav aria-label="Official workspace">
+      <div class="studio-nav-group">
+        <span class="studio-nav-label">Support</span>
+        <a href="{{ url_for('team.dashboard') }}" title="Overview" aria-label="Overview"{% if current_support=='overview' %} aria-current="page"{% endif %}>{{ icon('grid') }}<span>Overview</span></a>
+        <a href="{{ url_for('team.inbox') }}" title="Community inbox" aria-label="Community inbox"{% if current_support=='inbox' %} aria-current="page"{% endif %}>{{ icon('inbox') }}<span>Community inbox</span></a>
+        <a href="/official-support/my-replies" title="My Official replies" aria-label="My Official replies"{% if current_support=='replies' %} aria-current="page"{% endif %}>{{ icon('edit') }}<span>My Official replies</span></a>
+        <a href="{{ url_for('team.support_tickets') }}" title="Support tickets" aria-label="Support tickets"{% if current_support=='tickets' %} aria-current="page"{% endif %}>{{ icon('inbox') }}<span>Support tickets</span></a>
+        <a href="{{ url_for('team.help_articles') }}" title="Help content" aria-label="Help content"{% if current_support=='help' %} aria-current="page"{% endif %}>{{ icon('book') }}<span>Help content</span></a>
+        <a href="{{ url_for('team.reports') }}" title="Reports" aria-label="Reports"{% if current_support=='reports' %} aria-current="page"{% endif %}>{{ icon('chart') }}<span>Reports</span></a>
+      </div>
+      {% if team_user.studio %}
+      <div class="studio-nav-group">
+        <span class="studio-nav-label">Workspace</span>
+        {% if team_user.studio %}<a href="{{ url_for('admin.login') }}" title="Admin Studio" aria-label="Admin Studio">{{ icon('shield') }}<span>Admin Studio</span></a>{% endif %}
+      </div>
+      {% endif %}
+    </nav>
+    {% block sidebar_support %}{% endblock %}
+    <div class="studio-sidebar-footer"><a class="studio-public" href="{{ url_for('home') }}" title="Open public website">{{ icon('external') }}<span>Public website</span></a></div>
+  </aside>
+  {% endif %}
+  <div class="{{ 'studio-shell' if team_user else 'team-guest-shell' }}">
+    <header class="studio-topbar">
+      <div class="studio-breadcrumb">
+        {% if team_user %}<button class="studio-icon-button" type="button" id="studio-menu" aria-controls="studio-sidebar" aria-expanded="false" aria-label="Open navigation">{{ icon('menu') }}</button>{% endif %}
+        {% block breadcrumb %}{% if team_user and current_support %}<span class="support-desktop-crumb">Official Support {{ icon('chevron-right') }} <strong>{{ {'overview':'Overview','inbox':'Community inbox','tickets':'Support tickets','help':'Help content','replies':'My Official replies','reports':'Reports'}[current_support] }}</strong></span>{{ support_brand() }}{% else %}<strong>Official Support</strong>{% endif %}{% endblock %}
+      </div>
+      <div class="studio-account">
+        {% block header_tools %}{% endblock %}
+        {% with studio_theme=true %}{% include 'shared/_theme_toggle.html' %}{% endwith %}
+        {% if team_user %}
+        <details class="studio-user-menu">
+          <summary aria-label="Open support account menu">
+            {{ navbar_avatar(workspace_navigation_avatar(team_user.id) if workspace_navigation_avatar is defined else none, team_user.username) }}<span class="studio-user-name">{{ team_user.username }}</span>{{ icon('chevron-down') }}
+          </summary>
+          <div class="studio-menu-panel">
+            <p><span class="team-badge {{ 'team-admin' if team_user.studio else 'team-support' }}">{{ 'Workspace owner' if team_user.owner else 'Studio admin' if team_user.studio else 'Support team' }}</span></p>
+            <form method="post" action="{{ url_for('team.logout') }}"><input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}"><button type="submit">{{ icon('logout') }}Sign out</button></form>
+          </div>
+        </details>
+        {% endif %}
+      </div>
+    </header>
+    <main id="team-main" class="studio-main team-main" tabindex="-1">
+      {{ workspace_flashes() }}
+      <div class="workspace-feedback" data-workspace-feedback>
+        {{ workspace_notice('', 'success', true) }}
+        {{ workspace_notice('', 'danger', true) }}
+      </div>
+      {% block content %}{% endblock %}
+      {% if team_user %}<footer class="studio-page-footer"><span>DocoDive Official Support</span><span id="team-session-status" role="status">Sessions end after 30 minutes of inactivity.</span></footer>{% endif %}
+    </main>
+    {% block bottom_navigation %}{% if team_user and current_support=='tickets' %}{{ shortcuts(current_support) }}{% endif %}{% endblock %}
+  </div>
+  <script src="{{ url_for('static',filename='js/admin.js',v='20261126-a02') }}" defer></script>
+  <script src="{{ url_for('static',filename='js/workspace-notices.js',v='1') }}" defer></script>
+  <script src="{{ url_for('static',filename='js/team-workspace.js',v='20261115-action-progress') }}" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

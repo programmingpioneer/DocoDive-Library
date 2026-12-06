@@ -1,12 +1,26 @@
+{% from 'user/_moderation_controls.html' import controls as community_controls %}
+{% from 'user/_moderation_controls.html' import own_reply_controls %}
+{% from 'user/_official_review_reply.html' import verified_tick %}
 {% extends 'user/base.html' %}{% from 'user/_icons.html' import icon %}
 {% block title %}Community Suggestions | DocoDive{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/community.css',v='20261106-previews-reviews-1') }}"><link rel="stylesheet" href="{{ url_for('static',filename='css/suggestions.css',v='20261105-learning-theme-3') }}">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/community.css',v='20261106-previews-reviews-1') }}"><link rel="stylesheet" href="{{ url_for('static',filename='css/suggestions.css',v='20261129-community') }}">{% endblock %}
 {% block content %}
 <div class="container community-page feedback-page" id="suggestionsPage" data-suggestion-board>
-  <header class="community-heading"><span class="community-feature-icon">{{ icon('lightbulb') }}</span><div><p class="community-kicker">BUILT WITH OUR COMMUNITY</p><h1>Community Suggestions</h1><p>Share an idea, support a useful improvement, or join the conversation.</p></div><a href="/community-guidelines" class="community-button secondary">{{ icon('shield') }} Guidelines</a></header>
-  {% if session.get('user_id') %}
+  <header class="community-heading suggestion-heading">
+    <span class="community-feature-icon">{{ icon('lightbulb') }}</span>
+    <div><h1>Community Suggestions</h1><p>Share ideas, support improvements, and join the conversation.</p></div>
+    <a href="/community-guidelines" class="community-button secondary">{{ icon('shield') }} Guidelines</a>
+  </header>
+  {% if suggestion_total is defined %}
+  <dl class="suggestion-metrics" aria-label="Community suggestion totals">
+    {% for label, value, glyph in [('Total ideas', suggestion_total, 'lightbulb'), ('Team replied', suggestion_answered, 'check-circle'), ('Awaiting reply', suggestion_total - suggestion_answered, 'clock')] %}
+      <div>{{ icon(glyph) }}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div></div>
+    {% endfor %}
+  </dl>
+  {% endif %}
+  {% if session.get('user_id') and not current_user_is_official %}
   <details class="feedback-form-card suggestion-composer">
-    <summary class="suggestion-composer-title">{{ icon('plus') }} Share your next idea</summary><p class="panel-intro">Tell us what would make your learning experience better. Give your idea a clear title and a little context.</p>
+    <summary class="suggestion-composer-title">{{ icon('plus') }} Suggest an idea</summary>
     <form method="POST">
       <input
         type="hidden"
@@ -41,40 +55,41 @@
       </button>
     </form>
   </details>
-  {% else %}
-  <div class="text-center mb-4">
-    <p class="text-muted">
-      Please
-      <a
-        href="#"
-        onclick="
-          showAuthModal(window.location.href);
-          return false;
-        "
-        >login</a
-      >
-      to submit or vote on suggestions.
-    </p>
-  </div>
+  {% elif not current_user_is_official %}
+  <p class="suggestion-sign-in">
+    <a href="{{ url_for('user_login', next=request.full_path) }}">Sign in</a> to suggest an idea or vote.
+  </p>
   {% endif %}
-  <section class="suggestion-board-toolbar"><div class="section-heading"><h2>{{ icon('message') }} Latest ideas</h2><span>{{ feedbacks|length }} on this page</span></div><div class="suggestion-board-controls"><label class="suggestion-search">{{ icon('search') }}<span class="visually-hidden">Search suggestions on this page</span><input type="search" data-suggestion-search placeholder="Search this page" autocomplete="off"></label><div class="suggestion-filters" aria-label="Filter suggestions on this page"><button type="button" data-suggestion-filter="all" aria-pressed="true">All ideas</button><button type="button" data-suggestion-filter="answered" aria-pressed="false">{{ icon('check-circle') }} Team replied</button></div></div><p class="suggestion-filter-note" data-suggestion-count aria-live="polite">Showing {{ feedbacks|length }} suggestions on this page</p></section>
-  <p class="community-empty suggestion-filter-empty" data-suggestion-empty hidden>No suggestions match this search. Try another word or choose All ideas.</p>
+  <section class="suggestion-board-toolbar" aria-label="Find ideas">
+    <form method="get" action="/feedback" class="suggestion-search-form" role="search" aria-label="Community ideas"{% if suggestion_status is defined %} data-server-search{% endif %}>
+      <label class="suggestion-search">{{ icon('search') }}<span class="visually-hidden">Search suggestions</span><input type="search" name="q" value="{{ suggestion_query|default('') }}" maxlength="200" data-suggestion-search placeholder="Search ideas…" autocomplete="off"></label>
+      <button type="submit" class="community-button">{{ icon('search') }} Search</button>
+      <label class="suggestion-sort"><span class="visually-hidden">Sort ideas</span><select name="sort" class="form-select"><option value="recent">Most recent</option><option value="supported"{% if suggestion_sort == 'supported' %} selected{% endif %}>Most supported</option></select></label>
+      {% if suggestion_status is defined and suggestion_status != 'all' %}<input type="hidden" name="status" value="{{ suggestion_status }}">{% endif %}
+    </form>
+    {% if suggestion_status is defined %}
+    <nav class="suggestion-filters" aria-label="Filter suggestions">
+      {% for value, label, glyph in [('all','All ideas',''),('answered','Team replied','message'),('open','Awaiting reply','clock')] %}
+      <a href="{{ url_for('user_feedback', status=value, q=suggestion_query, sort=suggestion_sort) }}"{% if value == suggestion_status %} aria-current="page"{% endif %}>{% if glyph %}{{ icon(glyph) }}{% endif %}{{ label }}</a>
+      {% endfor %}
+    </nav>
+    {% else %}
+    <div class="suggestion-filters" aria-label="Filter suggestions on this page"><button type="button" data-suggestion-filter="all" aria-pressed="true">All ideas on this page</button><button type="button" data-suggestion-filter="answered" aria-pressed="false">{{ icon('check-circle') }} Team replied</button></div>
+    {% endif %}
+    <p class="suggestion-filter-note" data-suggestion-count aria-live="polite">{{ feedbacks|length }} {{ 'idea' if feedbacks|length == 1 else 'ideas' }} on this page</p>
+  </section>
+  <p class="community-empty suggestion-filter-empty" data-suggestion-empty{% if feedbacks %} hidden{% endif %}>{{ 'No suggestions match these filters.' if suggestion_query or feedbacks or (suggestion_status is defined and suggestion_status != 'all') else 'No suggestions yet. Share an idea to start the conversation.' }}</p>
+  {% set suggestion_roles=workspace_badges_many(feedbacks|map(attribute='user_id')|list) if workspace_badges_many is defined else {} %}
   {% for feedback in feedbacks %}
-  <div
-    class="feedback-card" data-suggestion-card data-answered="{{ 'true' if feedback.official_reply else 'false' }}"
-    data-aos="fade-up"
-    data-aos-delay="{{ loop.index0 * 50 }}"
-  >
-    <div class="d-flex align-items-start gap-3">
-      <a
-        href="/user/profile/{{ feedback.username }}"
-        class="text-decoration-none flex-shrink-0"
-      >
+  <article class="feedback-card" id="suggestion-{{ feedback.id }}" data-suggestion-card data-answered="{{ 'true' if feedback.official_reply else 'false' }}" aria-labelledby="subject-{{ feedback.id }}">
+    <div class="suggestion-card-grid">
+      {% set avatar_tag = 'a' if feedback.user_id else 'span' %}
+      <{{ avatar_tag }}{% if feedback.user_id %} href="/user/profile/{{ feedback.username|urlencode }}" aria-label="Profile of {{ feedback.username }}"{% else %} aria-hidden="true"{% endif %} class="suggestion-avatar text-decoration-none">
         {% if feedback.avatar_url %}
         <img
           src="{{ feedback.avatar_url }}"
           class="user-avatar"
-          alt="{{ feedback.username }}"
+          alt="" width="42" height="42"
         />
         {% else %}
         <div
@@ -83,22 +98,23 @@
           {{ feedback.username[:1].upper() }}
         </div>
         {% endif %}
-      </a>
-      <div class="flex-grow-1 min-width-0">
-        <div class="d-flex justify-content-between align-items-start gap-2">
-          <div class="min-width-0">
-            <strong class="d-block text-truncate">
-              <a
+      </{{ avatar_tag }}>
+      <div class="suggestion-card-content">
+        <div class="suggestion-byline d-flex justify-content-between align-items-center gap-2">
+          <div class="suggestion-author">
+            <strong>
+              {% if feedback.user_id %}<a
                 href="/user/profile/{{ feedback.username }}"
                 class="feedback-author-link"
               >
                 {{ feedback.username }}
-              </a>
+              </a>{{ verified_tick(suggestion_roles.get(feedback.user_id|string,{}).badge) }}{% else %}<span>Deleted user</span>{% endif %}
             </strong>
-            <small class="text-muted d-block"
+            <small class="text-muted"
               >{{ feedback.created_at.strftime('%b %d, %Y') if
               feedback.created_at else '' }}</small
             >
+            {% if feedback.official_reply %}<span class="suggestion-response-status answered">{{ icon('check-circle') }} Team replied</span>{% endif %}
           </div>
           {% if session.get('user_id') and (session.get('user_id') ==
           feedback.user_id or is_moderator) %}
@@ -107,7 +123,7 @@
               class="btn btn-sm btn-light rounded-circle"
               data-bs-toggle="dropdown" aria-label="Suggestion actions"
             >
-              {{ icon('menu') }}
+              {{ icon('dots') }}
             </button>
             <div class="dropdown-menu dropdown-menu-end">
               <a
@@ -126,7 +142,7 @@
           </div>
           {% endif %}
         </div>
-        <span class="suggestion-response-status{% if feedback.official_reply %} answered{% endif %}">{{ icon('check-circle' if feedback.official_reply else 'message') }} {{ 'Team replied' if feedback.official_reply else 'Community idea' }}</span><h2 class="suggestion-title" id="subject-{{ feedback.id }}">
+        <h2 class="suggestion-title" id="subject-{{ feedback.id }}">
           {{ feedback.subject }}
         </h2>
         <div
@@ -162,13 +178,15 @@
           </div>
         </div>
 
-        <div class="d-flex align-items-center gap-3 flex-wrap">
+        <div class="suggestion-actions d-flex align-items-center flex-wrap">
           <button type="button" class="like-btn {% if feedback.is_liked %}liked{% endif %}" data-feedback-id="{{ feedback.id }}" aria-label="Support this suggestion" aria-pressed="{{ 'true' if feedback.is_liked else 'false' }}" onclick="toggleLike({{ feedback.id }}, this)">{{ icon('heart') }}<span class="like-count">{{ feedback.like_count }}</span><span>Support</span></button>
-          <button type="button" class="btn btn-sm btn-outline-secondary" data-suggestion-discussion="{{ feedback.id }}" aria-expanded="false" aria-controls="replies-{{ feedback.id }}">{{ icon('message') }} Discussion</button>
-          {% if session.get('user_id') %}
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="discussion-toggle-{{ feedback.id }}" data-suggestion-discussion="{{ feedback.id }}" aria-label="Discussion for {{ feedback.subject }}" aria-expanded="false" aria-controls="replies-{{ feedback.id }}">{{ icon('message') }} Discussion</button>
+          {% if session.get('user_id') and not current_user_is_official %}
           <button type="button"
             class="btn btn-sm btn-outline-secondary rounded-pill reply-toggle"
             data-id="{{ feedback.id }}"
+            aria-expanded="false"
+            aria-controls="replyForm-{{ feedback.id }}"
           >
             <span class="btn-text">{{ icon('reply') }} Reply</span>
             <span class="book-spinner" style="font-size: 0.8rem"
@@ -190,15 +208,17 @@
           {% endif %}
         </div>
 
+        {% if can_moderate_community %}{{ community_controls('feedback', feedback.id, reply=not feedback.official_reply, remove=can_remove_community, ticket=can_request_community_removal) }}{% endif %}
         {% if feedback.official_reply %}
         <div
           class="official-reply-box mt-3"
           id="official-reply-{{ feedback.id }}"
+          data-own-reply
         >
           <div class="d-flex justify-content-between align-items-start gap-2">
-            <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
-              <i class="bi bi-patch-check-fill text-primary"></i>
-              <strong class="text-primary">DocoDive Official</strong>
+            <div class="suggestion-official-byline d-flex align-items-center gap-2 mb-1 flex-wrap">
+              <span class="suggestion-official-icon">{{ icon('book') }}</span>
+              <span class="official-review-name"><strong class="text-primary">DocoDive Official</strong>{{ verified_tick(official_staff_badge() if official_staff_badge is defined else none) }}</span>
               <small class="text-muted"
                 >{{ feedback.official_replied_at.strftime('%b %d') if
                 feedback.official_replied_at else '' }}</small
@@ -210,7 +230,7 @@
                 class="btn btn-sm btn-light rounded-circle"
                 data-bs-toggle="dropdown" aria-label="Suggestion actions"
               >
-                {{ icon('menu') }}
+                {{ icon('dots') }}
               </button>
               <div class="dropdown-menu dropdown-menu-end">
                 <a
@@ -233,8 +253,9 @@
             class="official-reply-text"
             id="official-reply-text-{{ feedback.id }}"
           >
-            <p class="mb-0 small">{{ feedback.official_reply }}</p>
+            <p class="mb-0 small" data-official-reply-text>{{ feedback.official_reply }}</p>
           </div>
+          {% if can_moderate_community and feedback.own_official_reply %}{{ own_reply_controls('feedback', feedback.id) }}{% endif %}
           <div class="d-none" id="edit-official-reply-{{ feedback.id }}">
             <textarea
               class="form-control form-control-sm edit-textarea"
@@ -286,37 +307,49 @@
 
         <div
           class="replies-container mt-3"
-          id="replies-{{ feedback.id }}" hidden
-        ></div>
-        {% if session.get('user_id') %}
-        <div class="reply-form mt-2 d-none" id="replyForm-{{ feedback.id }}">
+          id="replies-{{ feedback.id }}"
+          role="region"
+          aria-labelledby="discussion-toggle-{{ feedback.id }}"
+          hidden
+        >
+          <p class="mb-2" role="status" data-discussion-status></p>
+          <button type="button" class="suggestion-retry" data-discussion-retry="{{ feedback.id }}" hidden>Try again</button>
+          <div data-discussion-replies></div>
+          <button type="button" class="suggestion-retry" data-discussion-more="{{ feedback.id }}" hidden>{{ icon('chevron-down') }} More replies</button>
+        </div>
+        {% if session.get('user_id') and not current_user_is_official %}
+        <form method="post" action="{{ url_for('add_feedback_reply', feedback_id=feedback.id) }}" class="reply-form mt-2" id="replyForm-{{ feedback.id }}" data-discussion-reply-form data-feedback-id="{{ feedback.id }}" hidden>
+          <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token', '') }}">
+          <label class="form-label" for="reply-text-{{ feedback.id }}">Your reply</label>
           <textarea
             class="form-control form-control-sm mb-2"
+            id="reply-text-{{ feedback.id }}"
+            name="message"
             rows="2"
-            placeholder="Write a reply..."
+            maxlength="5000"
+            required
           ></textarea>
+          <p class="mb-2" role="alert" data-discussion-reply-error></p>
           <button
             class="btn btn-sm btn-primary submit-reply"
-            data-feedback-id="{{ feedback.id }}"
+            type="submit"
           >
             <span class="btn-text">Post Reply</span>
             <span class="book-spinner" style="font-size: 0.8rem"
               ><i class="bi bi-book"></i
             ></span>
           </button>
-        </div>
+        </form>
         {% endif %}
       </div>
     </div>
-  </div>
-  {% else %}
-  <div class="text-center py-5">
-    <i class="bi bi-inbox display-4 text-muted"></i>
-    <p class="text-muted mt-3">No suggestions yet. Be the first!</p>
-  </div>
+  </article>
   {% endfor %}
 </div>
+{% if page is defined and (page > 1 or has_next) %}
 <nav class="d-flex justify-content-center align-items-center gap-3 my-4" aria-label="Suggestion pages">
-{% if page > 1 %}<a class="btn btn-outline-primary" href="{{ url_for('user_feedback',page=page-1) }}">Previous</a>{% endif %}<span>Page {{ page }}</span>{% if has_next %}<a class="btn btn-outline-primary" href="{{ url_for('user_feedback',page=page+1) }}">Next</a>{% endif %}</nav>
+{% set filters = {'q':suggestion_query|default(''), 'sort':suggestion_sort|default('recent'), 'status':suggestion_status|default('all')} %}
+{% if page > 1 %}<a class="btn btn-outline-primary" href="{{ url_for('user_feedback',page=page-1,**filters) }}">Previous</a>{% endif %}<span>Page {{ page }}</span>{% if has_next %}<a class="btn btn-outline-primary" href="{{ url_for('user_feedback',page=page+1,**filters) }}">Next</a>{% endif %}</nav>
+{% endif %}
 {% endblock %}
-{% block scripts %}<script type="application/json" id="suggestions-config">{{ {'loggedIn':session.get('user_id') is not none,'userId':session.get('user_id'),'moderator':is_moderator|default(false),'ids':feedbacks|map(attribute='id')|list}|tojson }}</script><script defer src="{{ url_for('static',filename='js/suggestions.js',v='20261031-community-1') }}"></script>{% endblock %}
+{% block scripts %}<script type="application/json" id="suggestions-config">{{ {'loggedIn':session.get('user_id') is not none,'userId':session.get('user_id'),'moderator':is_moderator|default(false),'ids':feedbacks|map(attribute='id')|list}|tojson }}</script><script defer src="{{ url_for('static',filename='js/suggestions.js',v='20261129-discussions') }}"></script>{% endblock %}

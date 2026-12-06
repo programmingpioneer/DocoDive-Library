@@ -1,0 +1,64 @@
+/* The original Bootstrap Icons patch, shared by both workspaces and the public site. */
+.official-review-name { display: inline-flex; align-items: center; gap: 4px; }
+.official-review-check {
+  position: relative;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  vertical-align: -.12em;
+}
+.official-review-check::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--staff-tick-color);
+  mask: url('../vendor/bootstrap-icons/patch-check-fill.svg') center / contain no-repeat;
+}
+.staff-tick-admin { --staff-tick-color: #D4A017; }
+.staff-tick-support { --staff-tick-color: #1685E8; }
+html:not([data-bs-theme=dark]) .staff-tick-admin::before {
+  background-image: radial-gradient(circle closest-side, var(--staff-tick-color) 65%, #A87812 90%);
+}
+.navbar-identity-avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  aspect-ratio: 1;
+  border: 1px solid var(--ui-line);
+  border-radius: 50%;
+  background: var(--ui-surface-soft);
+  object-fit: cover;
+  object-position: center;
+}
+.navbar-identity-initials { color: var(--ui-accent); font-size: .6875rem; font-weight: 650; }
+.account-menu-trigger > .official-review-check { margin-inline-start: -3px; }
+.profile-verified-name .official-review-check { width: 20px; height: 20px; margin-inline-start: .35em; vertical-align: .12em; }
+.official-review-check:focus-visible::after,
+.account-menu-trigger:focus-visible > .official-review-check::after {
+  content: attr(title);
+  position: absolute;
+  z-index: 15;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-start: 0;
+  width: max-content;
+  max-width: min(12rem, 80vw);
+  padding: .35rem .5rem;
+  border: 1px solid var(--ui-line);
+  border-radius: .5rem;
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  font: var(--caption-5);
+  pointer-events: none;
+}
+.account-menu-trigger:focus-visible > .official-review-check::after { inset-inline: auto 0; }
+.profile-verified-name .official-review-check:focus-visible::after { inset-inline: auto 0; }
+@media (max-width:991px) {
+  .account-menu-trigger:has(> .official-review-check) { position: relative; }
+  .account-menu-trigger > .official-review-check { position: absolute; inset-inline-end: 0; inset-block-end: 1px; width: 14px; height: 14px; }
+}
+@media (forced-colors: active) {
+  .official-review-check::before { forced-color-adjust: none; background-color: CanvasText; background-image: none !important; }
+}

@@ -1,2 +1,6 @@
-{% from 'user/_icons.html' import icon as appearance_icon %}
-<button class="theme-toggle" data-theme-toggle type="button" aria-label="Switch to dark mode" aria-pressed="false" title="Switch to dark mode"><span class="theme-show-dark">{{ appearance_icon('moon') }}</span><span class="theme-show-light">{{ appearance_icon('sun') }}</span></button>
+{% if studio_theme|default(false) %}{% from 'admin/_icons.html' import icon as appearance_icon %}{% else %}{% from 'user/_icons.html' import icon as appearance_icon %}{% endif %}
+<button class="{{ 'studio-theme-toggle' if studio_theme|default(false) else 'theme-toggle' }} theme-switch" data-theme-toggle type="button" aria-label="Switch to dark mode" aria-pressed="false" title="Switch to dark mode">
+  <span class="theme-switch-track" aria-hidden="true">
+    <span class="theme-switch-thumb"><span class="theme-show-dark">{{ appearance_icon('moon') }}</span><span class="theme-show-light">{{ appearance_icon('sun') }}</span></span>
+  </span>
+</button>

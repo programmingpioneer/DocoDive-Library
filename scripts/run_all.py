@@ -3,8 +3,7 @@
 DocoDive — single-file migration runner.
 
 Usage:
-    python scripts/run_all.py                    # runs staging + prod
-    python scripts/run_all.py --dry-run          # preview, no changes
+    python scripts/run_all.py --dry-run          # offline preview
     python scripts/run_all.py --env .env.prod    # only prod
     python scripts/run_all.py --env .env         # only staging
 
@@ -20,21 +19,35 @@ Ye safe hai — dobara chalao, purane statements skip ho jayenge.
 
 import argparse
 import hashlib
-import os
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 try:
     import mysql.connector
-    from dotenv import load_dotenv
+    from dotenv import dotenv_values
 except ImportError as e:
     print(f"Missing dependency: {e}")
     print("Install: pip install mysql-connector-python python-dotenv")
     sys.exit(1)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+from account_store import Store
+from database_config import database_tls
+from database_schema import SchemaMismatch, require_assessment, require_review_likes
+
 CHANGES_FILE = PROJECT_ROOT / "migrations" / "all_changes.sql"
+VERSIONED = {
+    "review-likes": ("20261203_review_likes.sql", "@docodive_review_target", require_review_likes),
+    "assessment": ("20261203_assessment_pilot.sql", "@docodive_assessment_target", require_assessment),
+}
+LOG_DDL = """CREATE TABLE IF NOT EXISTS statement_log (
+    hash VARCHAR(32) NOT NULL PRIMARY KEY,
+    stmt_preview VARCHAR(200),
+    applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"""
 
 def strip_comments(sql: str) -> str:
     """Remove -- line comments and /* */ block comments."""
@@ -58,41 +71,33 @@ def statement_hash(stmt: str) -> str:
     normalized = re.sub(r"\s+", " ", stmt).strip().lower()
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
 
-def apply_env(env_file: Path, dry_run: bool) -> list[tuple[str, str]]:
-    """Apply all pending statements to the DB in env_file."""
+def connect(env_file, expected_database=None):
     if not env_file.exists():
-        return [("(env)", f"FILE NOT FOUND: {env_file}")]
+        raise ValueError("The specified environment file is missing.")
+    environment = dotenv_values(env_file)
+    if any(not environment.get(key) for key in ("DB_NAME", "DB_HOST", "DB_USER")):
+        raise ValueError("DB_NAME, DB_HOST and DB_USER are required.")
+    if expected_database and environment["DB_NAME"] != expected_database:
+        raise ValueError("The specified environment file does not match the authorized database.")
+    options = {"host": environment["DB_HOST"], "user": environment["DB_USER"],
+               "password": environment.get("DB_PASSWORD") or "", "database": environment["DB_NAME"],
+               "port": int(environment.get("DB_PORT") or 4000), "use_pure": True,
+               "connection_timeout": 10, "read_timeout": 30, "write_timeout": 30}
+    options.update(database_tls(options["host"], environment))
+    return mysql.connector.connect(**options)
 
-    for key in ("DB_HOST", "DB_USER", "DB_PASSWORD", "DB_NAME", "DB_PORT"):
-        os.environ.pop(key, None)
-    load_dotenv(env_file, override=True)
 
-    db_name = os.getenv("DB_NAME", "?")
-
+def apply_env(env_file: Path) -> list[tuple[str, str]]:
+    """Apply all pending historical statements to the explicitly selected DB."""
     try:
-        conn = mysql.connector.connect(
-            host=os.getenv("DB_HOST"),
-            user=os.getenv("DB_USER"),
-            password=os.getenv("DB_PASSWORD"),
-            database=db_name,
-            port=int(os.getenv("DB_PORT", "4000")),
-            connection_timeout=10,
-            read_timeout=30,
-            write_timeout=30,
-        )
-    except Exception as e:
-        return [("(connect)", f"FAILED: {e}")]
+        conn = connect(env_file)
+    except (ValueError, mysql.connector.Error) as error:
+        return [("(connect)", f"FAILED: {type(error).__name__}, errno={getattr(error, 'errno', None)}")]
 
     cur = conn.cursor()
 
     # Ensure the tracking table exists
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS statement_log (
-            hash VARCHAR(32) NOT NULL PRIMARY KEY,
-            stmt_preview VARCHAR(200),
-            applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    """)
+    cur.execute(LOG_DDL)
     conn.commit()
 
     cur.execute("SELECT hash FROM statement_log")
@@ -111,10 +116,6 @@ def apply_env(env_file: Path, dry_run: bool) -> list[tuple[str, str]]:
 
         if h in applied:
             results.append((f"#{idx:03d}", f"SKIP (already applied)  | {preview}"))
-            continue
-
-        if dry_run:
-            results.append((f"#{idx:03d}", f"WOULD APPLY              | {preview}"))
             continue
 
         try:
@@ -141,20 +142,71 @@ def apply_env(env_file: Path, dry_run: bool) -> list[tuple[str, str]]:
                 results.append((f"#{idx:03d}", f"SKIP (guarded: exists)   | {preview}"))
             else:
                 conn.rollback()
-                results.append((f"#{idx:03d}", f"FAILED: {err[:80]}       | {preview}"))
+                results.append((f"#{idx:03d}", f"FAILED: database errno={e.errno}"))
 
     cur.close()
     conn.close()
     return results
 
+def versioned(env_file, name, expected_database, *, check_only):
+    filename, target_variable, validate = VERSIONED[name]
+    payload = (CHANGES_FILE.parent / filename).read_bytes()
+    fingerprint = hashlib.sha256(payload).hexdigest()[:32]
+    with connect(env_file, expected_database) as connection:
+        store = Store(SimpleNamespace(connection=connection))
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT DATABASE()")
+            if cursor.fetchone() != (expected_database,):
+                raise ValueError("The server returned an unexpected database.")
+            if not check_only:
+                if name == "assessment":
+                    require_review_likes(store)
+                cursor.execute(f"SET {target_variable} = %s", (expected_database,))
+                for statement in split_statements(payload.decode("utf-8")):
+                    cursor.execute(statement)
+                    if cursor.with_rows:
+                        cursor.fetchall()
+            validate(store)
+            if not check_only:
+                cursor.execute(LOG_DDL)
+                cursor.execute("INSERT IGNORE INTO statement_log (hash,stmt_preview) VALUES (%s,%s)",
+                               (fingerprint, filename))
+                connection.commit()
+            else:
+                cursor.execute("SELECT hash FROM statement_log WHERE hash=%s", (fingerprint,))
+                if not cursor.fetchone():
+                    raise SchemaMismatch(f"Versioned migration fingerprint is missing for {filename}")
+    print(f"{filename} metadata and recorded version verified.")
+
+
 def main():
     ap = argparse.ArgumentParser(description="DocoDive single-file migration runner")
     ap.add_argument("--env", action="append", default=None,
-                    help="Env file (repeatable). Default: .env then .env.prod")
+                    help="Explicit env file (repeatable for the historical batch only)")
     ap.add_argument("--dry-run", action="store_true")
+    group = ap.add_mutually_exclusive_group()
+    group.add_argument("--migration", choices=VERSIONED)
+    group.add_argument("--check", choices=VERSIONED)
+    ap.add_argument("--expected-database")
     args = ap.parse_args()
-
-    env_files = args.env or [".env", ".env.prod"]
+    package = args.migration or args.check
+    if args.dry_run:
+        migration_file = CHANGES_FILE.parent / VERSIONED[package][0] if package else CHANGES_FILE
+        print(f"{migration_file.name}: {len(split_statements(migration_file.read_text(encoding='utf-8')))} statements. Offline preview.")
+        return
+    if not args.env:
+        ap.error("Select an explicit --env. The runner has no default target.")
+    if package:
+        if len(args.env) != 1 or not args.expected_database:
+            ap.error("Versioned migrations and checks require one --env and --expected-database.")
+        try:
+            versioned((PROJECT_ROOT / args.env[0]).resolve(), package, args.expected_database, check_only=bool(args.check))
+        except SchemaMismatch as error:
+            ap.exit(1, f"Schema check failed: {error.detail}\n")
+        except (ValueError, mysql.connector.Error) as error:
+            ap.exit(1, f"Migration stopped: {type(error).__name__}, errno={getattr(error, 'errno', None)}\n")
+        return
+    env_files = args.env
     env_paths = [(PROJECT_ROOT / e).resolve() for e in env_files]
 
     print(f"File: {CHANGES_FILE}")
@@ -166,7 +218,7 @@ def main():
         print("=" * 72)
         print(f"ENV: {env_path.name}")
         print("=" * 72)
-        results = apply_env(env_path, args.dry_run)
+        results = apply_env(env_path)
         for tag, status in results:
             mark = "!! " if "FAILED" in status else "OK "
             print(f"  {mark}{tag}  {status}")

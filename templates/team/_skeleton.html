@@ -1,0 +1,32 @@
+{% set page=request.endpoint.rsplit('.',1)[-1] if request.endpoint else 'error' %}
+{% macro panel(lines=4) %}<div class="studio-loading-panel">{% for n in range(lines) %}<span class="studio-skeleton-block studio-loading-line"></span>{% endfor %}</div>{% endmacro %}
+<div id="page-loader" class="studio-page-loader" data-skeleton-layout="team-{{ page }}" data-skeleton-page="{{ request.endpoint }}" aria-hidden="true">
+  {% if page in ('dashboard','inbox','reports','my_replies','help_articles','help_article','support_tickets','support_ticket') and team_user %}
+  <div class="studio-loading-shell">
+    <aside class="studio-loading-nav">{% for n in range(5) %}<span class="studio-skeleton-block"></span>{% endfor %}</aside>
+    <div class="studio-loading-content">
+      <span class="studio-skeleton-block studio-loading-top"></span><span class="studio-skeleton-block studio-loading-title"></span>
+      {% if page in ('dashboard','reports') %}
+      <div class="workspace-overview-grid">
+        <div class="studio-metric-grid">{% for n in range(4) %}{{ panel(2) }}{% endfor %}</div>
+        <div class="studio-loading-panel"><div class="studio-loading-chart">{% for n in range(5) %}<span class="studio-skeleton-block"></span>{% endfor %}</div></div>
+      </div>
+      <div class="team-columns">{{ panel(7) }}{{ panel(5) }}</div>
+      {% elif page=='inbox' %}
+      <div class="support-split{% if request.args.get('item') %} support-split--detail{% endif %}"><div class="support-list">{{ panel(7) }}</div><div class="support-detail">{{ panel(7) }}</div></div>
+      {% else %}
+      <div class="team-columns">{{ panel(8) }}{{ panel(6) }}</div>{{ panel(8) }}
+      {% endif %}
+    </div>
+  </div>
+  {% else %}
+  <div class="studio-loading-auth">
+    {{ panel(4) }}
+    <div class="studio-loading-panel">
+      <span class="studio-skeleton-block studio-loading-title"></span>
+      {% for n in range(2 if page=='login' else 1 if page=='verify' else 0) %}<span class="studio-skeleton-block studio-loading-line"></span><span class="studio-skeleton-block studio-loading-field"></span>{% endfor %}
+      <span class="studio-skeleton-block studio-loading-field"></span>
+    </div>
+  </div>
+  {% endif %}
+</div>

@@ -1,0 +1,66 @@
+{% extends 'user/base.html' %}
+{% from 'user/_icons.html' import icon, category_icon %}
+{% block title %}Browse Book Categories | DocoDive{% endblock %}
+{% block meta_description %}Find free DocoDive books by subject, from programming and data science to mathematics and more.{% endblock %}
+{% block content %}
+<section class="public-categories-hero">
+  <div class="container public-categories-hero-content">
+    <div class="public-categories-intro">
+      <a class="public-categories-back" href="/books">{{ icon('layers') }} Browse the library</a>
+      <h1>View All <span>Categories</span></h1>
+      <p>Explore books by subject and find resources for your next learning goal.</p>
+    </div>
+    <div class="public-library-illustration" aria-hidden="true">
+      <img src="{{ url_for('static', filename='images/docodive-library-books.webp') }}" width="705" height="541" alt="">
+    </div>
+    <form class="public-categories-search public-directory-search" action="/books/categories" method="get" role="search" aria-label="Book categories">
+      <label class="visually-hidden" for="category-search">Search categories</label>
+      {{ icon('search', 'public-search-field-icon') }}
+      <input class="form-control" id="category-search" name="q" type="search" value="{{ q }}" maxlength="200" placeholder="Search categories…">
+      <button class="btn btn-primary" type="submit" aria-label="Search categories" title="Search categories">{{ icon('search') }} <span>Search</span></button>
+    </form>
+    <nav class="public-library-topics public-directory-topics" aria-label="Browse subjects">
+      <a class="catalog-topic-button" href="/books/categories"{% if not q %} aria-current="page"{% endif %}>{{ icon('layers') }} All categories</a>
+      {% set featured_subjects = browse_categories|selectattr('slug','in', ('programming','data-science','web-development','machine-learning'))|list %}
+      {% for subject in featured_subjects %}
+      <a class="catalog-topic-button" href="{{ url_for('book_categories', q=subject.level) }}"{% if q|lower == subject.level|lower %} aria-current="page"{% endif %}>{{ category_icon(subject.slug) }} {{ subject.level }}</a>
+      {% endfor %}
+      {% set more_subjects = browse_categories|rejectattr('slug','in', featured_subjects|map(attribute='slug')|list)|list %}
+      {% if more_subjects %}
+      <details class="public-directory-more">
+        <summary>More subjects {{ icon('chevron-down') }}</summary>
+        <ul>{% for subject in more_subjects %}
+          <li><a class="catalog-topic-button" href="{{ url_for('book_categories', q=subject.level) }}"{% if q|lower == subject.level|lower %} aria-current="page"{% endif %}>{{ category_icon(subject.slug) }} {{ subject.level }}</a></li>
+        {% endfor %}</ul>
+      </details>
+      {% endif %}
+    </nav>
+  </div>
+</section>
+<section class="container public-categories-directory" aria-labelledby="category-results-title">
+  <div class="public-catalog-results-header">
+    <h2 id="category-results-title"{% if not q %} class="visually-hidden"{% endif %}>{{ 'Matching categories' if q else 'Book categories' }}</h2>
+    {% if q %}<a class="public-clear-search" href="/books/categories">{{ icon('close') }} Clear search</a>{% endif %}
+  </div>
+  {% if categories %}
+  <ul class="public-categories-grid">
+    {% for category in categories %}
+    <li>
+      <a href="{{ url_for('all_books', category=category.slug) }}">
+        <span class="public-category-icon">{{ category_icon(category.slug) }}</span>
+        <span class="public-category-name"><strong>{{ category.level }}</strong><small>{{ category.count }} {{ 'book' if category.count == 1 else 'books' }}</small></span>
+        {{ icon('arrow-right', 'public-category-arrow') }}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="public-categories-empty">{{ icon('search' if q else 'inbox') }} {{ 'No categories match your search.' if q else 'No book categories are available yet.' }}</p>
+  {% endif %}
+  <div class="public-categories-browse">
+    <span class="public-category-icon">{{ icon('book') }}</span>
+    <div><strong>Looking for a specific title?</strong><p>Search the full library by title, author or subject.</p></div>
+    <a class="btn btn-primary" href="/books">Explore books {{ icon('arrow-right') }}</a>
+  </div>
+</section>
+{% endblock %}

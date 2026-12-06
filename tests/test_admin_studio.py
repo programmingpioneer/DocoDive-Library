@@ -183,7 +183,6 @@ class StudioTests(unittest.TestCase):
         for path in [
             "/admin-studio/dashboard",
             "/admin/dashboard",
-            "/moderation",
             "/api/admin/stats",
         ]:
             response = self.client.get(path)
@@ -191,6 +190,10 @@ class StudioTests(unittest.TestCase):
             self.assertTrue(response.location.endswith("/admin-studio/login"), path)
 
     def test_studio_login_creates_only_studio_identity(self):
+        from bs4 import BeautifulSoup
+        from studio_auth import AuthError
+        from unittest.mock import patch
+
         token = self.token()
         response = self.client.post(
             "/admin-studio/login",
@@ -205,6 +208,15 @@ class StudioTests(unittest.TestCase):
         with self.client.session_transaction() as state:
             self.assertNotIn("studio_user_id", state)
         self.assertEqual(self.client.get("/admin-studio/dashboard").status_code, 302)
+        with patch.object(self.app.extensions["studio_auth"], "verify",
+                          side_effect=AuthError("The code could not be verified.")):
+            denied = self.client.post("/admin-studio/verify", data={"code": "000000", "_csrf_token": token})
+        self.assertEqual(denied.status_code, 400)
+        error_page = BeautifulSoup(denied.data, "html.parser")
+        self.assertIn("otp-error", error_page.select_one("#otp-code")["aria-describedby"].split())
+        self.assertEqual(error_page.select_one('#otp-error').parent.get('role'), 'alert')
+        with self.client.session_transaction() as state:
+            self.assertNotIn("studio_user_id", state)
         response = self.client.post(
             "/admin-studio/verify", data={"code": "123456", "_csrf_token": token}
         )
@@ -213,6 +225,47 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(state["studio_user_id"], 1)
             self.assertNotIn("user_id", state)
         self.assertEqual(self.client.get("/admin-studio/dashboard").status_code, 200)
+
+    def test_studio_resend_error_can_still_submit_the_current_code(self):
+        from bs4 import BeautifulSoup
+        from studio_auth import AuthError
+        from test_account_services import DB as LocalAccountDatabase
+        from unittest.mock import patch
+
+        database = LocalAccountDatabase()
+        self.addCleanup(database.raw.close)
+        self.db.connection = database
+        database.raw.execute(
+            "INSERT INTO users (id,username,email,password,verified) VALUES (1,?,?,?,1)",
+            ("owner", "owner@example.test", self.db.password),
+        )
+        token = self.token()
+        response = self.client.post(
+            "/admin-studio/login",
+            data={"email": "owner@example.test", "password": "test-password-only", "_csrf_token": token},
+        )
+        self.assertEqual(response.status_code, 302)
+        auth = self.app.extensions["studio_auth"]
+        with self.client.session_transaction() as state:
+            database.raw.execute(
+                """INSERT INTO security_otp
+                   (challenge_id,purpose,user_id,binding_hash,code_hash,created_at,expires_at)
+                   VALUES (?,'admin_login',1,?,'fixture',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""",
+                (state["studio_challenge"], auth.digest(state["studio_binding"])),
+            )
+        with patch.object(auth, "issue", side_effect=AuthError("Please wait before trying again.", 429)):
+            response = self.client.post("/admin-studio/verify/resend", data={"_csrf_token": token})
+        self.assertEqual(response.status_code, 429)
+        page = BeautifulSoup(response.data, "html.parser")
+        self.assertTrue(page.select_one("#studio-auth-title").has_attr("autofocus"))
+        self.assertFalse(page.select_one("#otp-code").has_attr("aria-invalid"))
+        form = page.select_one("#otp-code").find_parent("form")
+        self.assertEqual(form.get("action"), "/admin-studio/verify")
+        self.assertEqual(form.select_one('[name="_csrf_token"]').get("value"), token)
+        self.assertEqual(
+            self.client.post(form["action"], data={"code": "123456", "_csrf_token": token}).location,
+            "/admin-studio/dashboard",
+        )
 
     def test_revoked_role_and_deleted_account_are_denied(self):
         for exists, owner in [(True, "2"), (False, "1")]:
@@ -252,14 +305,8 @@ class StudioTests(unittest.TestCase):
             "/admin-studio/books",
             "/admin-studio/pending",
             "/admin-studio/users",
-            "/admin-studio/analytics",
             "/admin-studio/tracking",
             "/admin-studio/deletions",
-            "/admin-studio/reviews",
-            "/admin-studio/settings",
-            "/admin-studio/learning",
-            "/admin-studio/suggestions",
-            "/admin-studio/leaderboard",
             "/admin-studio/official-profile",
         ]:
             with self.subTest(path=path):
@@ -283,31 +330,40 @@ class StudioTests(unittest.TestCase):
                         )
                         self.assertEqual(check.returncode, 0, check.stderr)
 
-    def test_studio_settings_persist_without_changing_reader_session(self):
+    def test_removed_studio_settings_editor_preserves_saved_public_copy_and_reader_session(self):
         token = self.token()
+        self.settings["studio_content"] = '{"home_title":"Saved public title"}'
         with self.client.session_transaction() as state:
             state.update(studio_user_id=1, user_id=7)
         response = self.client.post(
             "/admin-studio/settings",
             data={"_csrf_token": token, "home_title": "A <safe> title"},
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertIn("A <safe> title", self.settings["studio_content"])
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.client.get("/admin-studio/settings").status_code, 404)
+        self.assertEqual(self.settings["studio_content"], '{"home_title":"Saved public title"}')
         with self.client.session_transaction() as state:
             self.assertEqual(state["user_id"], 7)
 
-    def test_bad_reply_payload_does_not_write(self):
+    def test_pending_pdf_preview_and_metadata_analysis_require_studio(self):
+        routes = '/admin-studio/pending/4/pdf', '/admin-studio/upload/inspect'
         token = self.token()
         with self.client.session_transaction() as state:
-            state["studio_user_id"] = 1
-        for payload in [[], {"reply_text": 42}, {"reply_text": "x" * 5001}]:
-            response = self.client.post(
-                "/admin-studio/api/review/3/reply",
-                json=payload,
-                headers={"X-CSRF-Token": token},
-            )
-            self.assertEqual(response.status_code, 400)
-        self.assertFalse(any("INSERT" in sql for sql, args in self.db.calls))
+            state['user_id'] = 1
+        self.assertEqual(self.client.get(routes[0]).status_code, 302)
+        self.assertEqual(self.client.post(routes[1], headers={'X-CSRF-Token':token}).status_code, 302)
+        with self.client.session_transaction() as state:
+            state['studio_user_id'] = 1
+        self.assertEqual(self.client.post(routes[1]).status_code, 403)
+        self.assertEqual(self.client.post(routes[1], headers={'X-CSRF-Token':token}).status_code, 400)
+
+    def test_retired_studio_pages_and_review_actions_are_removed(self):
+        with self.client.session_transaction() as state:
+            state.update(studio_user_id=1, _csrf_token='test')
+        for path in ('analytics','reviews','learning','suggestions','leaderboard'):
+            self.assertEqual(self.client.get('/admin-studio/'+path).status_code, 404)
+        self.assertEqual(self.client.post('/admin-studio/api/review/3/reply',
+                                         headers={'X-CSRF-Token':'test'}).status_code,404)
 
     def test_public_pages_render_metadata_and_javascript(self):
         register_seo(self.app, self.svc)
@@ -405,6 +461,53 @@ class StudioTests(unittest.TestCase):
                             capture_output=True,
                         )
                         self.assertEqual(check.returncode, 0, check.stderr)
+
+
+class WorkspaceIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        StudioTests.setUp(self)
+
+    def test_guest_team_management_link_uses_support_sign_in(self):
+        support_login = '/admin-studio/support-team/login'
+        self.app.add_url_rule(support_login, 'team.login', lambda: 'Support sign in')
+        self.assertEqual(self.client.get('/admin-studio/support-team').location, support_login)
+        self.assertEqual(self.client.get('/admin-studio/dashboard').location, '/admin-studio/login')
+
+    def test_studio_admin_cannot_edit_support_only_team_identity(self):
+        self.app.extensions['team_workspace']=types.SimpleNamespace(
+            has_role=lambda uid,role:uid==2 and role=='studio',
+            observe_studio_session=lambda *args:True,
+            managed_identity=lambda uid:uid==3)
+        with self.client.session_transaction() as state:
+            state.update(studio_user_id=2,studio_token='test-session',_csrf_token='fixture-csrf')
+        for method in ('get','post'):
+            response=getattr(self.client,method)('/admin-studio/users/3/edit',
+                headers={'X-CSRF-Token':'fixture-csrf'})
+            self.assertEqual(response.status_code,403)
+        self.assertFalse(any(sql.lstrip().startswith('UPDATE users') for sql,_ in self.db.calls))
+
+    def test_owner_cannot_change_new_grants_through_obsolete_role_field(self):
+        from unittest.mock import patch
+        original=Cursor.execute
+        def rows(cursor,sql,args=()):
+            original(cursor,sql,args)
+            if 'SELECT id, username, email, first_name, last_name, verified' in sql:
+                cursor.rows=[(3,'reader','reader@example.test','A','Reader',1)]
+        self.app.extensions['team_workspace']=types.SimpleNamespace(
+            has_role=lambda uid,role:uid==1,
+            observe_studio_session=lambda *args:True,
+            managed_identity=lambda uid:uid==3)
+        self.app.context_processor(lambda:dict(workspace_enabled=True))
+        with self.client.session_transaction() as state:
+            state.update(studio_user_id=1,studio_token='test-session',_csrf_token='fixture-csrf')
+        with patch.object(Cursor,'execute',rows):
+            response=self.client.post('/admin-studio/users/3/edit',data=dict(
+                username='reader',email='reader@example.test',first_name='A',last_name='Reader',
+                role='admin',verified='on',_csrf_token='fixture-csrf'))
+        self.assertEqual(response.status_code,400)
+        self.assertIn(b'Manage independent Studio and Support access',response.data)
+        self.assertNotIn(b'id="role"',response.data)
+        self.assertFalse(any(sql.lstrip().startswith(('UPDATE users','REPLACE INTO site_settings')) for sql,_ in self.db.calls))
 
 
 if __name__ == "__main__":

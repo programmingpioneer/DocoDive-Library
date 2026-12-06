@@ -1,0 +1,34 @@
+{% from 'user/_icons.html' import icon %}
+{% macro home_cover(book, show_placeholder_title=true) %}
+  {% set title = book.title|default('Untitled book',true)|replace('_',' ')|trim or 'Untitled book' %}
+  <a class="home-book-cover" href="/book/{{ book.slug or book.id }}/{{ book.id }}" aria-label="Open {{ title }}">
+    {% if book.image_url and book.image_url != 'None' %}
+    <img src="{{ book.image_url }}" alt="Cover of {{ title }}" width="112" height="154" loading="lazy" data-image-kind="book">
+    {% else %}
+    <span class="home-cover-placeholder" aria-hidden="true">{{ icon('book') }}{% if show_placeholder_title %}<span>{{ title }}</span>{% endif %}</span>
+    {% endif %}
+  </a>
+{% endmacro %}
+
+{% macro home_book(book, compact=false) %}
+  {% set title = book.title|default('Untitled book',true)|replace('_',' ')|trim or 'Untitled book' %}
+  <article class="home-book-card{% if compact %} home-book-card-compact{% endif %}">
+    {{ home_cover(book, show_placeholder_title=false) }}
+    <div class="home-book-copy">
+      <span class="home-book-category">{{ book.level|default('Library',true) }}</span>
+      <h3><a href="/book/{{ book.slug or book.id }}/{{ book.id }}" title="{{ title }}">{{ title }}</a></h3>
+      {% if not compact and book.description %}<p>{{ book.description|striptags|truncate(110) }}</p>{% endif %}
+      <small>By {{ book.author|default('Unknown author',true) }}</small>
+    </div>
+    <div class="home-book-rating">
+      {% if book.avg_rating|default(0,true) %}
+        <span class="home-star-group" aria-hidden="true">{% for score in range(1,6) %}{% set filled = score <= (book.avg_rating|round|int) %}{{ icon('star-filled' if filled else 'star','is-filled' if filled else '') }}{% endfor %}</span>
+        <span>{{ book.avg_rating }}<span class="visually-hidden"> out of 5</span>{% if book.rating_count|default(0,true) %} <small>({{ '{:,}'.format(book.rating_count|int) }})<span class="visually-hidden"> ratings</span></small>{% endif %}</span>
+      {% endif %}
+    </div>
+    <div class="home-book-actions">
+      <button type="button" class="home-action {{ 'home-action-outline' if compact else 'home-action-primary' }} shared-preview-trigger" data-book-id="{{ book.id }}" aria-label="Preview {{ title }}">{{ icon('play') }} Preview</button>
+      <a href="/book/{{ book.slug or book.id }}/{{ book.id }}" class="home-action home-action-quiet" aria-label="Details for {{ title }}">Details</a>
+    </div>
+  </article>
+{% endmacro %}

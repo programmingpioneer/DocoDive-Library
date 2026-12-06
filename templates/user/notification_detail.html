@@ -1,0 +1,28 @@
+{% extends 'user/base.html' %}
+{% from 'user/_icons.html' import icon %}
+{% block title %}Notification Detail | DocoDive{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/notifications.css',v='20261128-stable') }}">{% endblock %}
+{% block content %}
+<article class="site-width notification-detail" aria-labelledby="notification-detail-title" data-notification-detail>
+  <nav class="inbox-crumb" aria-label="Notification navigation"><a href="/user/notifications">{{ icon('arrow-left') }} Notifications</a></nav>
+  <div class="notification-detail-card" data-tone="{{ tone|default('notice') }}">
+    <header>
+      <span class="notification-detail-icon">{{ icon(glyph|default('bell')) }}</span>
+      <div>
+        <span class="inbox-type">{{ label|default('Update') }}</span>
+        <h1 id="notification-detail-title">{{ title|default('Notification detail') }}</h1>
+        <div class="inbox-meta">{% if created_at %}<time datetime="{{ created_at }}">{{ time_label|default(created_at) }}</time>{% endif %}<span class="notification-detail-state" data-detail-state>{{ 'Read' if is_read else 'Unread' }}</span></div>
+      </div>
+    </header>
+    {% if message %}<p class="public-notification-message">{{ message }}</p>{% endif %}
+    {% if link_unavailable %}<p class="notification-link-note">{{ icon('info') }} The related page is unavailable.</p>{% endif %}
+    <div class="notification-detail-controls">
+      {% if link and link.startswith('/') and not link.startswith('//') and '\\' not in link %}<a href="{{ link }}" class="notification-detail-action">{{ action_label|default('Open related page') }} {{ icon('arrow-right') }}</a>{% endif %}
+      {% if id is defined and not is_read %}<button type="button" class="inbox-mark-all" data-detail-mark-read="{{ id }}">{{ icon('check') }} Mark as read</button>{% endif %}
+    </div>
+    <p class="inbox-status" role="status" data-detail-status hidden></p>
+  </div>
+</article>
+<noscript><style>[data-detail-mark-read]{display:none!important}</style></noscript>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='js/notifications.js',v='20261128-u14-u15') }}" defer></script>{% endblock %}

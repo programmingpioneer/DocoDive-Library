@@ -1,4 +1,5 @@
 {% extends 'user/_lesson_base.html' %}
+{% from 'user/_learning_storage.html' import learning_storage_key with context %}
 {% from 'user/_icons.html' import icon %}
 {% block title %}Cybersecurity Practice Hub — CIA Triad, Web Attacks, Exploits & Red Team Challenges | DocoDive{% endblock %}
 {% block meta_description %}Practice cybersecurity with interactive challenges: MCQs and output prediction across CIA triad, malware, phishing, SQL injection, exploits, cloud, Active Directory, AI/LLM security, and red team operations — beginner to advanced.{% endblock %}
@@ -244,9 +245,9 @@
 {% block scripts %}
 <script>
   const PRACTICE_DATA = {{ practice_items|tojson }};
-  const LS_SPACED = 'doco_cyber_spaced_rep';
-  const LS_MISTAKES = 'doco_cyber_mistakes';
-  const LS_TOPICS = 'doco_cyber_topic_stats';
+  const LS_SPACED = {{ learning_storage_key('doco_cyber_spaced_rep')|tojson }};
+  const LS_MISTAKES = {{ learning_storage_key('doco_cyber_mistakes')|tojson }};
+  const LS_TOPICS = {{ learning_storage_key('doco_cyber_topic_stats')|tojson }};
 
   let currentLevel = 'beginner';
   let currentTopic = '';

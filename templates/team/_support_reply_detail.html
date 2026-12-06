@@ -1,0 +1,51 @@
+{% set detail_url=filters_url(filters.kind, data.page if data else filters.page, selected.audit_id) %}
+<section class="studio-panel reply-detail" aria-labelledby="reply-detail-heading">
+  <a class="reply-back btn btn-secondary" href="{{ list_url }}">{{ icon('arrow-left') }} Back to replies</a>
+  <h2 id="reply-detail-heading" tabindex="-1"{% if opened and not view %} data-reply-focus{% endif %}>{{ 'Edit Reply' if view=='edit' else 'Delete Reply' if view=='delete' else 'Reply Details' }}</h2>
+  <header class="reply-detail-title" data-type="{{ selected.category }}">
+    <span class="reply-type-icon">{{ icon(selected.icon) }}</span>
+    <div><h3>{{ selected.title }}</h3><time datetime="{{ selected.stamp|replace(' ','T') }}Z">{{ selected.stamp }} UTC</time></div>
+    <span class="reply-chip">{{ selected.label }}</span>
+  </header>
+  {% if error %}<p class="reply-error" role="alert" id="reply-edit-error">{{ error }}</p>{% endif %}
+  {% if view %}
+    <form method="post" action="{{ detail_url }}" class="team-form reply-action-form">
+      {% include 'team/_workflow_csrf.html' %}
+      <input type="hidden" name="kind" value="{{ selected.kind }}">
+      <input type="hidden" name="reply_id" value="{{ selected.id }}">
+      <input type="hidden" name="revision" value="{{ selected.revision }}">
+      {% if view=='edit' %}
+      <label for="reply-body">Official reply</label>
+      <textarea id="reply-body" name="reply" class="form-control" rows="7" required maxlength="5000" autofocus{% if error %} aria-describedby="reply-edit-error"{% endif %}>{{ draft if draft is not none else selected.body }}</textarea>
+      {% else %}
+      <p>Delete your published reply from the conversation? The original reader post will remain.</p>
+      <blockquote class="reply-body">{{ selected.body }}</blockquote>
+      {% endif %}
+      <div class="reply-actions">
+        <a href="{{ detail_url }}" class="btn btn-secondary"{% if view=='delete' %} autofocus{% endif %}>Cancel</a>
+        <button name="action" value="{{ view }}" type="submit" class="btn {{ 'btn-danger' if view=='delete' else 'btn-primary reply-primary' }}">{{ icon('trash' if view=='delete' else 'check') }} {{ 'Delete my reply' if view=='delete' else 'Save changes' }}</button>
+      </div>
+    </form>
+  {% else %}
+    <div class="reply-original reply-message"><span>{{ icon('user') }}</span><div><h3>{{ selected.reader.name }}<small> · Original {{ selected.label|lower }}</small></h3><p class="reply-body">{{ selected.original or 'No original message text is recorded.' }}</p></div></div>
+    <div class="reply-published reply-message"><span>{{ icon('shield') }}</span><div><h3>{{ navbar_avatar(selected.author.avatar, selected.author.name) }} {{ selected.author.name }} {{ verified_tick('admin' if selected.author.verified else none) }}</h3><p class="reply-body">{{ selected.body }}</p></div></div>
+    <div class="reply-context-links">
+      <span class="reply-chip reply-status">Published</span>
+      {% if selected.inbox_item %}<a href="{{ url_for('team.inbox',kind=selected.inbox_kind,item=selected.inbox_item) }}">{{ icon('inbox') }} Open conversation</a>{% endif %}
+      {% if selected.book_id %}<a href="{{ url_for('book_detail',book_id=selected.book_id,slug=selected.slug or 'book') }}">{{ icon('book') }} {{ selected.book }}</a>{% endif %}
+    </div>
+    {% if selected.tickets %}
+    <details class="reply-tickets"><summary>{{ icon('inbox') }} Linked Support tickets</summary><ul>
+      {% for ticket in selected.tickets %}<li><a href="{{ url_for('team.support_ticket',key=ticket.id) }}">{{ ticket.title }}</a> <span>{{ ticket.state|replace('_',' ')|capitalize }}</span></li>{% endfor %}
+    </ul></details>
+    {% endif %}
+    <div class="reply-actions">
+      <a class="btn btn-primary reply-primary" href="{{ filters_url(filters.kind,data.page if data else filters.page,selected.audit_id,'edit') }}">{{ icon('edit') }} Edit Reply</a>
+      <details class="reply-copy"><summary class="btn btn-secondary">{{ icon('link') }} Copy Link</summary>
+        <div><label for="reply-share">Private workspace link</label><input id="reply-share" class="form-control" readonly value="{{ url_for('team.my_replies',item=selected.audit_id) }}" data-reply-url>
+          <button type="button" class="btn btn-secondary" data-copy-reply hidden>Copy</button><span role="status" data-copy-status></span></div>
+      </details>
+      <a class="btn btn-secondary reply-remove" href="{{ filters_url(filters.kind,data.page if data else filters.page,selected.audit_id,'delete') }}">{{ icon('trash') }} <span>Delete reply</span></a>
+    </div>
+  {% endif %}
+</section>

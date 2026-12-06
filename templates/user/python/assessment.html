@@ -1,0 +1,140 @@
+{% from 'user/_icons.html' import icon %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Python assessment | DocoDive</title>
+  {% include 'shared/_experience_init.html' %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/assessment-pilot.css') }}">
+</head>
+<body>
+  <a class="assessment-skip" href="#assessment-main">Skip to assessment</a>
+  <header class="assessment-header">
+    <div class="assessment-width assessment-bar">
+      <a href="{{ url_for('python_practice') }}">{{ icon('arrow-left') }} Python practice</a>
+      <strong>{{ icon('book') }} DocoDive</strong>
+    </div>
+  </header>
+  <main class="assessment-width" id="assessment-main" tabindex="-1">
+    <header class="assessment-heading">
+      <p>Python assessment · Beginner</p>
+      <h1>Variables and values</h1>
+    </header>
+    {% if error %}
+    <section class="assessment-card" aria-labelledby="assessment-error">
+      <h2 id="assessment-error">Assessment unavailable</h2>
+      <p role="alert">{{ error }}</p>
+      {% if sign_in %}<a class="assessment-button primary" href="{{ url_for('user_login') }}">Sign in</a>
+      {% else %}<a class="assessment-button" href="{{ url_for('assessment.index') }}">Reopen assessment</a>{% endif %}
+    </section>
+    {% elif draft and draft.result %}
+    {% set result = draft.result %}
+    <section class="assessment-card assessment-result" aria-labelledby="assessment-result">
+      <h2 id="assessment-result">Your result</h2>
+      <p class="assessment-score">{{ result.score.earned }} / {{ result.score.available }} <span>points</span></p>
+      <dl class="assessment-metrics">
+        <div><dt>Correct</dt><dd>{{ result.correct }}</dd></div>
+        <div><dt>Incorrect</dt><dd>{{ result.incorrect }}</dd></div>
+        <div><dt>Skipped</dt><dd>{{ result.skipped }}</dd></div>
+      </dl>
+      {% if result.answered_accuracy %}
+      <p>You answered {{ result.answered_accuracy.correct }} of {{ result.answered_accuracy.answered }} attempted questions correctly.</p>
+      {% else %}<p>Answered accuracy is unavailable because you skipped every question.</p>{% endif %}
+      <details>
+        <summary>Review question explanations</summary>
+        <ol class="assessment-explanations">
+          {% for item in result['items'] %}
+          <li>
+            <h3>{{ draft.questions[loop.index0].prompt }}</h3>
+            <p><strong>{{ item.state|capitalize }}</strong> · {{ item.explanation }}</p>
+          </li>
+          {% endfor %}
+        </ol>
+      </details>
+      <a class="assessment-button" href="{{ url_for('assessment.index') }}">Assessment overview</a>
+    </section>
+    {% elif draft %}
+    {% set answered = draft.answers|length %}
+    {% set total = draft.questions|length %}
+    <div class="assessment-layout">
+      {% if review %}
+      <section class="assessment-card" aria-labelledby="assessment-review">
+        <h2 id="assessment-review">Review and submit</h2>
+        <p>{{ answered }} of {{ total }} answers saved. Skipped questions earn zero points.</p>
+        <p>You can revisit any question before submitting.</p>
+        {% if writes_enabled %}
+        <form method="post" action="{{ url_for('assessment.submit', attempt_id=draft.id) }}">
+          <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token', '') }}">
+          <input type="hidden" name="version" value="{{ draft.version }}">
+          <button class="assessment-button primary" type="submit">Submit assessment</button>
+        </form>
+        {% else %}<p role="status">Submission is temporarily unavailable. Your saved answers are still available.</p>{% endif %}
+      </section>
+      {% else %}
+      <section class="assessment-card" aria-labelledby="assessment-question">
+        <h2 id="assessment-question">Question {{ number }} of {{ total }}</h2>
+        <form method="post" action="{{ url_for('assessment.save', attempt_id=draft.id) }}">
+          <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token', '') }}">
+          <input type="hidden" name="version" value="{{ draft.version }}">
+          <input type="hidden" name="question_id" value="{{ question.id }}">
+          <fieldset {% if not writes_enabled %}disabled{% endif %}>
+            <legend>{{ question.prompt }}</legend>
+            {% for option in question.options %}
+            <label class="assessment-choice">
+              <input type="radio" name="option" value="{{ option.id }}" required
+                     {% if draft.answers.get(question.id) == option.id %}checked{% endif %}>
+              <span>{{ option.label }}</span>
+            </label>
+            {% endfor %}
+          </fieldset>
+          {% if writes_enabled %}
+          <div class="assessment-actions">
+            <button class="assessment-button primary" type="submit" name="intent" value="save">Save and continue</button>
+            <button class="assessment-button" type="submit" name="intent" value="skip" formnovalidate>
+              {{ 'Clear and skip' if draft.answers.get(question.id) else 'Skip question' }}
+            </button>
+          </div>
+          {% else %}<p role="status">Answer changes are temporarily unavailable.</p>{% endif %}
+        </form>
+      </section>
+      {% endif %}
+      <aside class="assessment-card assessment-progress" aria-labelledby="assessment-progress">
+        <h2 id="assessment-progress">Your answers</h2>
+        <p>{{ answered }} of {{ total }} saved</p>
+        <nav aria-label="Assessment questions">
+          <ol>
+            {% for item in draft.questions %}
+            <li>
+              <a href="{{ url_for('assessment.attempt', attempt_id=draft.id, question=loop.index) }}"
+                 {% if not review and number == loop.index %}aria-current="step"{% endif %}>
+                Question {{ loop.index }} <span>{{ 'Saved' if item.id in draft.answers else 'Unanswered' }}</span>
+              </a>
+            </li>
+            {% endfor %}
+          </ol>
+          {% if not review %}
+          <a class="assessment-button" href="{{ url_for('assessment.attempt', attempt_id=draft.id, review=1) }}">Review answers</a>
+          {% endif %}
+        </nav>
+      </aside>
+    </div>
+    {% else %}
+    <section class="assessment-card" aria-labelledby="assessment-start">
+      <h2 id="assessment-start">Start an assessment</h2>
+      <p>Four multiple-choice questions. Take your time and return to saved answers from your reader account.</p>
+      <p>After you submit, you’ll see your score and explanations. Your result is private.</p>
+      {% if writes_enabled %}
+      <form method="post" action="{{ url_for('assessment.start') }}">
+        <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token', '') }}">
+        <input type="hidden" name="start_key" value="{{ start_key }}">
+        <button class="assessment-button primary" type="submit">Start assessment</button>
+      </form>
+      {% else %}<p role="status">New assessments are temporarily unavailable.</p>{% endif %}
+    </section>
+    {% endif %}
+  </main>
+</body>
+</html>

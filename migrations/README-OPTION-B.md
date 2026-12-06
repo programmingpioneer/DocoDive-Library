@@ -2,6 +2,8 @@
 
 Ye file samjhati hai ki naya database change kaise add karo.
 
+**Historical aggregate runner.** Write operations now require an explicit `--env`. A bare run no longer selects any database, and `--dry-run` only previews the local file. Use the [E3 execution plan](README-E3-DATABASE-INTEGRITY.md) for the assessment and review-like migrations.
+
 ---
 
 ## 1. Ye system kya karta hai?

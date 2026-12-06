@@ -13,9 +13,17 @@ body[data-auth-mode=signup] .reader-auth-form{gap:12px}body[data-auth-mode=signu
 @media(min-width:768px) and (max-height:820px){.reader-auth-story{padding-top:25px;padding-bottom:25px}.reader-story-content{margin:20px 0 15px}.reader-story-content h2{font-size:clamp(32px,3.7vw,49px);margin:16px 0}.reader-book-art{height:220px;transform:scale(.85);transform-origin:top left;margin-bottom:-20px}.reader-auth-workspace{padding-top:20px;padding-bottom:14px}.reader-auth-back{margin-bottom:10px}.reader-auth-heading{margin-bottom:16px}.reader-auth-heading h1{font-size:29px}.reader-auth-tabs{margin-bottom:18px}.reader-auth-form{gap:14px}.reader-auth-legal{margin-top:16px}.reader-auth-footnote{margin-top:12px}body[data-auth-mode=signup] .reader-auth-form{gap:10px}body[data-auth-mode=signup] .reader-auth-heading h1{font-size:27px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 
-/* Keep the five-field signup compact without squeezing phone inputs. */
+/* Keep signup compact without squeezing phone inputs. */
 body[data-auth-mode=signup] .reader-auth-back,body[data-auth-mode=signup] .reader-access-label,body[data-auth-mode=signup] .reader-auth-footnote{display:none}
 body[data-auth-mode=signup] .reader-auth-heading h1{margin-top:0}
-@media(min-width:768px){.reader-signup-form{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px}.reader-signup-form>.reader-name-row,.reader-signup-form>.reader-auth-field:last-of-type,.reader-signup-form>.reader-auth-submit{grid-column:1/-1}}
+.reader-auth-field .reader-otp-input{font-variant-numeric:tabular-nums;letter-spacing:.3em}
+.reader-otp-actions{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin-block:12px}
+.reader-otp-secondary{display:inline-flex;align-items:center;min-height:44px;padding:0 4px;border:0;background:transparent;color:var(--auth-accent);font-weight:600}
+.reader-otp-secondary:hover:not(:disabled){text-decoration:underline}
+.reader-otp-secondary:disabled{color:var(--auth-muted);cursor:default}
+.reader-resend-time{display:block;color:var(--auth-muted);font-size:12px}
+body[data-auth-mode=verify] #reader-auth-description{overflow-wrap:anywhere}
+.reader-auth-submit:disabled{opacity:.65;cursor:default}
+@media(max-width:380px){.reader-name-row{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:767px){.reader-auth-back,.reader-access-label{display:none}.reader-auth-heading h1{margin-top:0}.reader-auth-workspace{padding-top:24px}.reader-auth-heading{margin-bottom:18px}.reader-auth-tabs a,.reader-label-row>a,.reader-auth-legal>a{min-height:44px}}
 @media(min-width:768px) and (max-height:820px){.reader-art-caption{display:none}}

@@ -10,6 +10,8 @@
   --ui-text: #172033;
   --ui-muted: #526176;
   --ui-line: #d7dee8;
+  --ui-brand-secondary:#7056ad;
+  --ui-icon-soft:#eeebfb;
   --ui-primary: #3b4fbd;
   --ui-primary-hover: #30429d;
   --ui-on-primary: #ffffff;
@@ -39,6 +41,8 @@ html[data-bs-theme=dark] {
   --ui-text: #edf1f7;
   --ui-muted: #b1bed0;
   --ui-line: #3b4659;
+  --ui-brand-secondary:#c2aeff;
+  --ui-icon-soft:#2e2948;
   --ui-primary: #536bc5;
   --ui-primary-hover: #465db7;
   --ui-on-primary: #ffffff;

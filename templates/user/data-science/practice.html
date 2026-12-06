@@ -1,4 +1,5 @@
 {% extends 'user/_lesson_base.html' %}
+{% from 'user/_learning_storage.html' import learning_storage_key with context %}
 {% from 'user/_icons.html' import icon %}
 {% block title %}Data Science Practice Hub — ML, Deep Learning & NLP Challenges | DocoDive{% endblock %}
 {% block meta_description %}Practice data science with interactive challenges: MCQs, output prediction, and coding tasks across NumPy, Pandas, statistics, machine learning, deep learning, and NLP — beginner to advanced.{% endblock %}
@@ -238,9 +239,9 @@
 {% block scripts %}
 <script>
   const PRACTICE_DATA = {{ practice_items|tojson }};
-  const LS_SPACED = 'doco_ds_spaced_rep';
-  const LS_MISTAKES = 'doco_ds_mistakes';
-  const LS_TOPICS = 'doco_ds_topic_stats';
+  const LS_SPACED = {{ learning_storage_key('doco_ds_spaced_rep')|tojson }};
+  const LS_MISTAKES = {{ learning_storage_key('doco_ds_mistakes')|tojson }};
+  const LS_TOPICS = {{ learning_storage_key('doco_ds_topic_stats')|tojson }};
 
   let currentLevel = 'beginner';
   let currentTopic = '';

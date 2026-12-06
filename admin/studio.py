@@ -16,25 +16,11 @@ from flask import (
 )
 from password_security import check_password_hash, generate_password_hash, needs_rehash
 from studio_auth import AuthError
+from account_store import Store
+from database_resilience import DatabaseUnavailable
+from mysql.connector.errors import Error as ConnectorError, IntegrityError
 import time
 from .security import identity, required, owner_id, admin_ids, has_role, owner_required
-
-
-def leaderboard_summary(query):
-    row = (
-        query(
-            """SELECT
-    COALESCE((SELECT SUM(p.points) FROM user_points p JOIN users u ON u.id=p.user_id),0),
-    (SELECT COUNT(*) FROM users),
-    (SELECT COUNT(*) FROM user_points p JOIN users u ON u.id=p.user_id WHERE p.action='admin_adjustment')""",
-            one=True,
-        )
-        or ()
-    )
-    return {
-        key: (row[i] if len(row) > i else 0)
-        for i, key in enumerate(("points", "members", "adjustments"))
-    }
 
 
 def pagination():
@@ -53,24 +39,6 @@ def add_studio_pages(bp, svc):
         finally:
             cur.close()
 
-    def execute(sql, args=()):
-        cur = mysql.connection.cursor()
-        try:
-            cur.execute(sql, args)
-            mysql.connection.commit()
-        except Exception:
-            mysql.connection.rollback()
-            raise
-        finally:
-            cur.close()
-
-    def setting_json(key):
-        try:
-            value = json.loads(svc["get_site_setting"](key, "{}") or "{}")
-            return value if isinstance(value, dict) else {}
-        except (ValueError, TypeError):
-            return {}
-
     @bp.before_request
     def protect_studio():
         if (
@@ -79,6 +47,12 @@ def add_studio_pages(bp, svc):
             and not identity()
         ):
             session.pop("studio_user_id", None)
+            if (
+                request.endpoint == "admin.support_team"
+                and request.method in ("GET", "HEAD")
+                and "team.login" in current_app.view_functions
+            ):
+                return redirect(url_for("team.login"))
             return redirect(url_for("admin.login"))
 
     @bp.after_request
@@ -92,7 +66,7 @@ def add_studio_pages(bp, svc):
             "filter_url": lambda **changes: url_for(
                 request.endpoint, **{**request.args.to_dict(), "page": 1, **changes}
             ),
-            "studio_user": identity(),
+            "studio_user": g.get("studio_identity"),
             "is_moderator": True,
             "current_user_is_official": False,
             "page_url": lambda number: url_for(
@@ -131,9 +105,11 @@ def add_studio_pages(bp, svc):
                     one=True,
                 )
                 valid = bool(row and row[1] and check_password_hash(row[1], password))
-                if not valid or not row[2] or not has_role(row[0]):
+                if not valid:
                     auth.login_failed(email)
                     raise AuthError("Unable to sign in with these details.", 401)
+                if not row[2] or not has_role(row[0]):
+                    raise AuthError("This account does not have verified Admin Studio access.", 401)
                 clear_pending()
                 binding = secrets.token_urlsafe(32)
                 upgraded = (
@@ -152,6 +128,7 @@ def add_studio_pages(bp, svc):
                 session["studio_challenge"] = challenge
                 session["studio_pending_since"] = time.time()
                 auth.audit("admin_password_verified", row[0])
+                flash("Verification code sent. Use the latest code from your email.", "success")
                 return redirect(url_for("admin.verify_login"))
             except AuthError as exc:
                 error, status = str(exc), exc.status
@@ -204,8 +181,12 @@ def add_studio_pages(bp, svc):
                 token = auth.new_session(uid, auth.digest(upgraded))
                 session["studio_user_id"] = uid
                 session["studio_token"] = token
+                workspace = current_app.extensions.get("team_workspace")
+                if workspace is not None:
+                    workspace.start_session(uid, "studio", token)
                 session.permanent = True
                 clear_pending()
+                flash("You’re signed in to Admin Studio.", "success")
                 return redirect(url_for("admin.admin_dashboard"))
             except AuthError as exc:
                 error, status = str(exc), exc.status
@@ -241,6 +222,7 @@ def add_studio_pages(bp, svc):
                 row[2],
                 row[3],
             )
+            flash("A new verification code was sent.", "success")
             return redirect(url_for("admin.verify_login"))
         except AuthError as exc:
             return (
@@ -250,21 +232,40 @@ def add_studio_pages(bp, svc):
 
     @bp.post("/logout")
     def logout():
+        workspace = current_app.extensions.get("team_workspace")
+        if workspace is not None and session.get("studio_user_id"):
+            workspace.end_session(session.get("studio_user_id"), session.get("studio_token"))
         auth_service().revoke(session.get("studio_token"))
         session.pop("studio_user_id", None)
         session.pop("studio_token", None)
         clear_pending()
+        flash("You signed out of Admin Studio.", "success")
         return redirect(url_for("admin.login"))
 
     @bp.route("/users/<int:user_id>/edit", methods=["GET", "POST"])
     def edit_user(user_id):
+        if not 0 < user_id <= 9223372036854775807:
+            abort(404)
+        actor = identity()
+
+        def stale_edit(message, status=409):
+            return render_template(
+                "team/workflow_error.html", studio=True, message=message,
+                retry_url=url_for("admin.user_activity", user_id=user_id),
+                retry_label="Return to member activity",
+            ), status
+
+        workspace = current_app.extensions.get("team_workspace")
+        managed = workspace.managed_identity(user_id) if workspace is not None else has_role(user_id)
+        if managed and user_id != actor["id"]:
+            owner_required()
         pending = query(
             "SELECT status FROM account_deletions WHERE user_id=%s",
             (user_id,),
             one=True,
         )
         if pending and pending[0] in ("requested", "approved"):
-            raise AuthError("Pending-deletion accounts cannot be edited.", 409)
+            return stale_edit("Account editing is disabled while deletion is pending.")
 
         row = query(
             "SELECT id, username, email, first_name, last_name, verified FROM users WHERE id=%s",
@@ -277,8 +278,6 @@ def add_studio_pages(bp, svc):
             zip(("id", "username", "email", "first_name", "last_name", "verified"), row)
         )
         user["role"] = "admin" if has_role(user_id) else "user"
-        if has_role(user_id) and user_id != identity()["id"]:
-            owner_required()
         if request.method == "POST":
             username = request.form.get("username", "").strip()
             email = request.form.get("email", "").strip()
@@ -307,6 +306,8 @@ def add_studio_pages(bp, svc):
                 )
             elif role not in ("user", "admin"):
                 error = "Invalid role."
+            elif workspace is not None and role != user["role"]:
+                error = "Manage independent Studio and Support access in Community Support team."
             elif (str(user_id) == owner_id() or user_id == identity()["id"]) and (
                 not verified or role != "admin"
             ):
@@ -327,215 +328,72 @@ def add_studio_pages(bp, svc):
                     username=username, email=email, first_name=first, last_name=last
                 )
                 return render_template("admin/user_edit.html", user=user), 400
-            cur = mysql.connection.cursor()
             try:
-                cur.execute(
-                    "UPDATE users SET username=%s,email=%s,first_name=%s,last_name=%s,verified=%s WHERE id=%s",
-                    (username, email, first, last, verified, user_id),
-                )
-                if role != user["role"]:
-                    ids = admin_ids()
-                    (
-                        ids.add(str(user_id))
-                        if role == "admin"
-                        else ids.discard(str(user_id))
-                    )
+                with Store(mysql).transaction() as cur:
+                    if workspace is not None and not workspace._role(cur, actor["id"], "studio", lock=True):
+                        abort(403)
+                    cur.execute("SELECT status FROM account_deletions WHERE user_id=%s FOR UPDATE", (user_id,))
+                    deletion = cur.fetchone()
+                    if deletion and deletion[0] in ("requested", "approved"):
+                        raise AuthError("Account editing is disabled while deletion is pending.", 409)
                     cur.execute(
-                        "REPLACE INTO site_settings (`key`,`value`) VALUES (%s,%s)",
-                        ("studio_admin_ids", json.dumps(sorted(ids))),
+                        "SELECT id, username, email, first_name, last_name, verified FROM users WHERE id=%s FOR UPDATE",
+                        (user_id,),
                     )
-                mysql.connection.commit()
-            except Exception:
-                mysql.connection.rollback()
-                raise
-            finally:
-                cur.close()
+                    latest = cur.fetchone()
+                    if latest is None:
+                        raise AuthError("This member is no longer available in the directory.", 404)
+                    if latest != row:
+                        raise AuthError("This account changed. Open the latest details before editing again.", 409)
+                    if workspace is not None and workspace.managed_identity(user_id) and user_id != actor["id"]:
+                        owner_required()
+                    fields = (username, email, first, last, verified)
+                    if fields != latest[1:]:
+                        cur.execute(
+                            "UPDATE users SET username=%s,email=%s,first_name=%s,last_name=%s,verified=%s WHERE id=%s",
+                            (*fields, user_id),
+                        )
+                        if workspace is not None:
+                            workspace._event(cur, "member_profile_updated", actor["id"], user_id)
+                    if role != user["role"] and workspace is None:
+                        ids = admin_ids()
+                        if role == "admin":
+                            ids.add(str(user_id))
+                        else:
+                            ids.discard(str(user_id))
+                        cur.execute(
+                            "REPLACE INTO site_settings (`key`,`value`) VALUES (%s,%s)",
+                            ("studio_admin_ids", json.dumps(sorted(ids))),
+                        )
+            except AuthError as error:
+                return stale_edit(str(error), error.status)
+            except IntegrityError as error:
+                if error.errno != 1062:
+                    raise
+                flash("That username or email is already in use.", "danger")
+                user.update(username=username, email=email, first_name=first, last_name=last)
+                return render_template("admin/user_edit.html", user=user), 400
+            except (DatabaseUnavailable, ConnectorError) as error:
+                current_app.logger.warning("Studio member update could not be confirmed: %s errno=%s",
+                                           type(error).__name__, getattr(error, "errno", None))
+                return stale_edit("The update could not be confirmed. Review the latest account details before retrying.", 503)
             flash("User updated.", "success")
             return redirect(url_for("admin.list_users"))
         return render_template("admin/user_edit.html", user=user)
 
     @bp.get("/api/user-stats")
     def official_stats():
-        uid = request.args.get("user_id", type=int)
-        if not uid:
+        from .page_charts import positive_id
+
+        owner_required()
+        uid = positive_id(request.args.get("user_id"))
+        if uid is None:
             abort(400)
+        if uid != identity()["id"]:
+            abort(404)
         row = query(
             "SELECT (SELECT COUNT(*) FROM documents WHERE uploaded_by=%s), (SELECT COUNT(*) FROM book_comments WHERE user_id=%s), (SELECT COALESCE(SUM(points),0) FROM user_points WHERE user_id=%s)",
             (uid, uid, uid),
             one=True,
         )
         return jsonify(dict(zip(("uploads", "comments", "points"), row)))
-
-    @bp.route("/leaderboard", methods=["GET", "POST"])
-    def leaderboard_manage():
-        if request.method == "POST":
-            uid = request.form.get("user_id", type=int)
-            points = request.form.get("points", type=int)
-            reason = request.form.get("reason", "").strip()
-            if (
-                not uid
-                or points is None
-                or not -10000 <= points <= 10000
-                or points == 0
-                or not 3 <= len(reason) <= 120
-            ):
-                flash(
-                    "Choose a user, a nonzero adjustment between -10,000 and 10,000, and a reason (3–120 characters).",
-                    "danger",
-                )
-            elif not query("SELECT id FROM users WHERE id=%s", (uid,), one=True):
-                flash("User not found.", "danger")
-            else:
-                # Preserve earned activity; adjustments are separate, auditable records.
-                execute(
-                    "INSERT INTO user_points (user_id,points,action,book_id) VALUES (%s,%s,%s,NULL)",
-                    (uid, points, "admin_adjustment"),
-                )
-                svc["create_notification"](
-                    uid,
-                    "general",
-                    "Your leaderboard points were adjusted: "
-                    + str(points)
-                    + ". "
-                    + reason,
-                    "/leaderboard",
-                )
-                flash("Points adjusted.", "success")
-            return redirect(url_for("admin.leaderboard_manage"))
-        page, limit, offset = pagination()
-        q = request.args.get("q", "").strip()[:100]
-        rows = query(
-            "SELECT u.id,u.username,COALESCE(SUM(p.points),0),u.avatar_url,(SELECT h.points FROM leaderboard_snapshots h WHERE h.user_id=u.id AND h.snapshot_day<=DATE_SUB(UTC_DATE(),INTERVAL 7 DAY) ORDER BY h.snapshot_day DESC LIMIT 1) FROM users u LEFT JOIN user_points p ON p.user_id=u.id WHERE u.username LIKE %s GROUP BY u.id,u.username,u.avatar_url ORDER BY COALESCE(SUM(p.points),0) DESC,u.id LIMIT %s OFFSET %s",
-            ("%" + q + "%", limit + 1, offset),
-        )
-        stats = leaderboard_summary(query)
-        history = query(
-            "SELECT CAST(snapshot_day AS CHAR),SUM(points) FROM leaderboard_snapshots WHERE snapshot_day>=DATE_SUB(UTC_DATE(),INTERVAL 7 DAY) GROUP BY snapshot_day ORDER BY snapshot_day"
-        )
-        return render_template(
-            "admin/leaderboard_manage.html",
-            stats=stats,
-            history=history,
-            rows=rows[:limit],
-            page=page,
-            has_next=len(rows) > limit,
-            q=q,
-        )
-
-    @bp.get("/suggestions")
-    def suggestions_manage():
-        page, limit, offset = pagination()
-        q = request.args.get("q", "").strip()[:100]
-        status = request.args.get("status", "")
-        day = request.args.get("day", "")
-        where = "(f.subject LIKE %s OR f.message LIKE %s)"
-        args = ["%" + q + "%", "%" + q + "%"]
-        if status == "answered":
-            where += " AND f.official_reply IS NOT NULL AND TRIM(f.official_reply)!=''"
-        elif status == "unanswered":
-            where += " AND (f.official_reply IS NULL OR TRIM(f.official_reply)='')"
-        elif status:
-            abort(400)
-        if day:
-            from datetime import datetime
-
-            try:
-                datetime.strptime(day, "%Y-%m-%d")
-            except ValueError:
-                abort(400)
-            where += " AND DATE(f.created_at)=%s"
-            args.append(day)
-        rows = query(
-            "SELECT f.id,f.subject,f.message,f.official_reply,u.username,f.created_at FROM user_feedback f LEFT JOIN users u ON u.id=f.user_id WHERE "
-            + where
-            + " ORDER BY f.id DESC LIMIT %s OFFSET %s",
-            (*args, limit + 1, offset),
-        )
-        return render_template(
-            "admin/suggestions_manage.html",
-            rows=rows[:limit],
-            page=page,
-            has_next=len(rows) > limit,
-            q=q,
-        )
-
-    @bp.post("/suggestions/<int:feedback_id>/delete")
-    def suggestion_delete(feedback_id):
-        cur = mysql.connection.cursor()
-        try:
-            cur.execute(
-                "DELETE FROM reply_likes WHERE reply_id IN (SELECT id FROM feedback_replies WHERE feedback_id=%s)",
-                (feedback_id,),
-            )
-            cur.execute(
-                "DELETE FROM feedback_replies WHERE feedback_id=%s", (feedback_id,)
-            )
-            cur.execute(
-                "DELETE FROM feedback_likes WHERE feedback_id=%s", (feedback_id,)
-            )
-            cur.execute("DELETE FROM user_feedback WHERE id=%s", (feedback_id,))
-            mysql.connection.commit()
-        except Exception:
-            mysql.connection.rollback()
-            raise
-        finally:
-            cur.close()
-        flash("Suggestion deleted.", "success")
-        return redirect(url_for("admin.suggestions_manage"))
-
-    @bp.route("/settings", methods=["GET", "POST"])
-    def settings():
-        content = setting_json("studio_content")
-        fields = {
-            "home_title": 120,
-            "home_intro": 600,
-            "about_title": 160,
-            "about_body": 4000,
-        }
-        if request.method == "POST":
-            values = {key: request.form.get(key, "").strip() for key in fields}
-            if any(len(values[key]) > length for key, length in fields.items()):
-                flash("One or more fields exceed the allowed length.", "danger")
-                return render_template("admin/settings.html", content=values), 400
-            svc["set_site_setting"]("studio_content", json.dumps(values))
-            flash(
-                "Site content saved. Blank fields use the original content.", "success"
-            )
-            return redirect(url_for("admin.settings"))
-        return render_template("admin/settings.html", content=content)
-
-    @bp.route("/learning", methods=["GET", "POST"])
-    def learning_manage():
-        categories = query("SELECT id,level FROM categories ORDER BY level")
-        valid = {svc["category_to_slug"](r[1]): r[1] for r in categories}
-        slug = request.values.get("category", "")
-        content = setting_json("studio_learning")
-        modules = svc["IELTS_MODULES"] if slug == "ielts" else svc["GENERIC_MODULES"]
-        selected = content.get(slug, {})
-        if request.method == "POST":
-            if slug not in valid:
-                abort(400)
-            selected = {
-                "title": request.form.get("title", "").strip(),
-                "description": request.form.get("description", "").strip(),
-                "modules": {},
-            }
-            if len(selected["title"]) > 160 or len(selected["description"]) > 2000:
-                abort(400)
-            for module in modules:
-                title = request.form.get(module["slug"] + "_title", "").strip()
-                desc = request.form.get(module["slug"] + "_desc", "").strip()
-                if len(title) > 120 or len(desc) > 600:
-                    abort(400)
-                selected["modules"][module["slug"]] = {"title": title, "desc": desc}
-            content[slug] = selected
-            svc["set_site_setting"]("studio_learning", json.dumps(content))
-            flash("Learning Hub content saved.", "success")
-            return redirect(url_for("admin.learning_manage", category=slug))
-        return render_template(
-            "admin/learning_manage.html",
-            categories=valid,
-            slug=slug,
-            content=selected,
-            modules=modules,
-        )

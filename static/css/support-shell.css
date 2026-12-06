@@ -1,0 +1,21 @@
+/* Shared authenticated Support navigation. Studio and guest auth have their own shell. */
+.team-app { --support-accent: var(--studio-secondary); --support-soft: var(--studio-secondary-soft); --support-on-accent: var(--studio-surface); }
+.team-app #studio-sidebar .studio-nav-group a[aria-current=page] { background: var(--support-accent); color: var(--support-on-accent) !important; box-shadow: inset 3px 0 var(--support-accent); }
+.team-app #studio-sidebar .studio-nav-group a:hover:not([aria-current]) { background: var(--support-soft); }
+.team-app #studio-sidebar .studio-nav-group :where(a,button):focus-visible { outline: 2px solid var(--studio-focus); outline-offset: 2px; }
+.team-app .studio-breadcrumb > .support-desktop-crumb { display: inline-flex; align-items: center; gap: .38rem; white-space: nowrap; }
+.support-mobile-brand, .support-drawer-close, .support-shortcuts { display: none; }
+@media (max-width: 767px) {
+  .team-app .studio-breadcrumb > .support-desktop-crumb { display: none; }
+  .team-app .studio-breadcrumb > .support-mobile-brand { display: inline-flex; gap: .34rem; align-items: center; white-space: nowrap; text-decoration: none; font-size: .8rem; font-weight: 700; color: var(--studio-text); }
+  .support-mobile-brand small { display: block; font-weight: 400; font-size: .63rem; }
+  .support-mobile-brand .studio-brand-mark { width: 28px; height: 28px; }
+  .team-app #studio-sidebar .support-drawer-close { display: grid; margin-inline: .75rem; }
+  .team-app:has(.support-shortcuts) .team-main { padding-block-end: calc(5rem + env(safe-area-inset-bottom, 0px)); }
+  .team-app:has(.support-shortcuts) .workspace-feedback { inset-block-end: calc(4.5rem + env(safe-area-inset-bottom, 0px)); z-index: 1036; }
+  html:has(.support-shortcuts) { scroll-padding-block: 4.6rem calc(4.5rem + env(safe-area-inset-bottom, 0px)); }
+  .support-shortcuts { position: fixed; inset: auto 0 0; z-index: 1035; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .24rem; padding: .25rem .4rem calc(.25rem + env(safe-area-inset-bottom, 0px)); border-block-start: 1px solid var(--studio-border); background: var(--studio-surface); box-shadow: var(--studio-shadow); }
+  .support-shortcuts a { display: grid; min-height: 48px; place-content: center; justify-items: center; text-decoration: none; gap: .12rem; padding: .16rem; border-radius: .55rem; font-size: .71rem; }
+  .team-app .support-shortcuts a[aria-current] { color: var(--support-accent) !important; background: var(--support-soft); font-weight: 650; }
+  .support-shortcuts .studio-icon { width: 18px; height: 18px; }
+}

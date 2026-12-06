@@ -1,0 +1,16 @@
+{% extends 'team/_help_shell.html' %}
+{% from 'team/_support_help_fields.html' import article_form with context %}
+{% block title %}{{ 'Create new article' if creating else 'Unsaved help revision' }} · DocoDive{% endblock %}
+{% block content %}
+<div class="support-help-page support-help-editor-page">
+  <a class="help-back" href="{{ url_for('team.help_article',key=key) if not creating else url_for('team.help_articles') }}">{{ icon('arrow-left') }} {{ 'All articles' if creating else 'Open saved article' }}</a>
+  <header class="support-help-heading">
+    <div><h1>{{ 'Create new article' if creating else 'Unsaved revision' }}</h1>
+      <p>{{ 'Write a help article for the community.' if creating else 'Your draft is preserved below.' }}</p></div>
+  </header>
+  <section class="studio-panel help-editor-panel" aria-label="Article editor">
+    {{ article_form(key,kinds,draft,creating,revision,form_error,blocked|default(false)) }}
+    {% if blocked and failed_status==409 %}<p class="studio-data-note">Copy your changes, then <a href="{{ url_for('team.help_article',key=key) }}">open the saved article</a> before making another edit.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

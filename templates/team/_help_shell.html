@@ -1,0 +1,25 @@
+{% extends 'team/base.html' %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/support-help.css',v='20261126-s02') }}">{% endblock %}
+{% block drawer_controls %}<button class="studio-icon-button help-drawer-close" type="button" data-studio-drawer-close aria-label="Close navigation">{{ icon('x') }}</button>{% endblock %}
+{% block breadcrumb %}
+<span class="help-breadcrumb">Official Support {{ icon('chevron-right') }} <strong>Help content</strong></span>
+<a class="help-mobile-brand" href="{{ url_for('team.dashboard') }}" aria-label="DocoDive Official Support overview">
+  <span class="studio-brand-mark">{{ icon('shield') }}</span><span>DocoDive<small>Official Support</small></span>
+</a>
+{% endblock %}
+{% block header_tools %}
+<form class="help-header-search" role="search" action="{{ url_for('team.help_articles') }}">
+  <label for="help-header-query" class="visually-hidden">Search the Help Content workspace</label>
+  <input id="help-header-query" type="search" name="q" maxlength="100" placeholder="Search articles, FAQs and drafts">
+  <button type="submit" class="studio-icon-button" aria-label="Search articles">{{ icon('search') }}</button>
+</form>
+{% endblock %}
+{% block bottom_navigation %}
+<nav class="help-bottom-nav" aria-label="Support shortcuts">
+  {% for route,label,glyph in [('team.dashboard','Overview','grid'),('team.inbox','Inbox','inbox'),('team.support_tickets','Tickets','message'),('team.help_articles','Help','book')] %}
+  <a href="{{ url_for(route) }}"{% if label=='Help' %} aria-current="page"{% endif %}>{{ icon(glyph) }}{{ label }}</a>
+  {% endfor %}
+  <button type="button" data-studio-menu-toggle aria-controls="studio-sidebar" aria-expanded="false" aria-label="More Support destinations">{{ icon('menu') }}More</button>
+</nav>
+{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/support-help.js',v='20261126-s02') }}"></script>{% endblock %}

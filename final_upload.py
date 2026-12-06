@@ -4,6 +4,7 @@ import re
 import shutil
 import mysql.connector
 from dotenv import load_dotenv
+from database_config import database_tls
 
 load_dotenv()
 
@@ -14,9 +15,6 @@ DB_CONFIG = {
     "user": os.getenv("DB_USER"),
     "password": os.getenv("DB_PASSWORD"),
     "database": os.getenv("DB_NAME"),
-    "ssl_ca": os.getenv("MYSQL_SSL_CA", "ssl/isrgrootx.pem"),
-    "ssl_verify_cert": os.getenv("MYSQL_SSL_VERIFY_CERT", "false").lower() == "true",
-    "ssl_verify_identity": os.getenv("MYSQL_SSL_VERIFY_IDENTITY", "false").lower() == "true",
 }
 
 # Fail fast: critical values missing to turant clear error do
@@ -94,7 +92,11 @@ def ensure_category_exists(cursor, category_name):
 
 
 # ========== DATABASE CONNECT ==========
-conn = mysql.connector.connect(**DB_CONFIG)
+DB_CONFIG.update(database_tls(DB_CONFIG["host"], os.environ))
+try:
+    conn = mysql.connector.connect(**DB_CONFIG)
+except mysql.connector.Error as error:
+    raise RuntimeError(f"Verified database connection failed (errno={error.errno}).") from None
 cursor = conn.cursor()
 
 # ========== CLEAN CSV & UPLOAD ==========

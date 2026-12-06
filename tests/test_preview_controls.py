@@ -76,7 +76,9 @@ async function sameBookLateFailure(){
 async function currentFailureStillVisible(){
   const f=fixture(),request=f.window.openBookModal(9);
   f.requests[0].reject(new Error('Current request failed'));await request;
-  assert.equal(f.body.textContent,'Current request failed');assert.equal(f.loading[0].stops,1);
+  assert.match(f.body.textContent,/Current request failed/);
+  assert.match(f.body.textContent,/Try again/);
+  assert.equal(f.loading[0].stops,1);
 }
 const scenarios={lateFailureAfterNewSuccess,lateFailureWhileNewPending,sameBookResponsesBackwards,
   sameBookOldSuccessWhileNewPending,sameBookLateFailure,currentFailureStillVisible};

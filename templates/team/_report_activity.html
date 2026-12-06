@@ -1,0 +1,26 @@
+<section class="studio-panel s05-activity" aria-labelledby="s05-activity-title" id="s05-recent-activity">
+  <div class="s05-panel-heading"><div><h2 id="s05-activity-title">{{ icon('calendar') }} Recent Activity</h2><p>Ticket records and their latest update.</p></div>
+    {% if not filters.view %}<a class="btn btn-secondary" href="{{ report_url('activity') }}">View all activity {{ icon('arrow-right') }}</a>{% endif %}
+  </div>
+  {% if tickets is not none %}
+  <form class="s05-activity-filter" method="get" action="{{ base }}#s05-recent-activity" role="search">
+    <input type="hidden" name="days" value="{{ filters.days }}"><input type="hidden" name="assignment" value="{{ filters.assignment }}"><input type="hidden" name="view" value="{{ filters.view }}"><input type="hidden" name="trend" value="{{ filters.trend }}">
+    <div class="s05-field"><label for="s05-ticket-query">Ticket title</label><input id="s05-ticket-query" name="q" type="search" class="form-control" value="{{ filters.q }}" maxlength="100" placeholder="Search by title"></div>
+    <div class="s05-field"><label for="s05-ticket-status">Status</label><select id="s05-ticket-status" class="form-select" name="state"><option value="">All statuses</option>{% for key,label in states.items() %}<option value="{{ key }}"{% if filters.state==key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <div class="s05-field"><label for="s05-ticket-sort">Sort</label><select id="s05-ticket-sort" class="form-select" name="sort"><option value="newest">Newest update</option><option value="oldest"{% if filters.sort=='oldest' %} selected{% endif %}>Oldest update</option></select></div>
+    <button class="btn btn-secondary" type="submit">{{ icon('search') }} Filter tickets</button>
+  </form>
+  {% if tickets.rows %}
+  <div class="s05-ticket-list" role="table" aria-label="Recent ticket records"><div class="s05-ticket-columns" role="row"><span role="columnheader">Activity</span><span role="columnheader">Issue type</span><span role="columnheader">Status</span><span role="columnheader">Updated (UTC)</span></div>
+    {% for row in tickets.rows %}<div class="s05-ticket-row" role="row"><span role="cell"><a href="{{ url_for('team.support_ticket',key=row.id) }}">{{ icon('inbox') }} {{ row.title }}</a></span><span role="cell">{{ row.kind }}</span><span role="cell"><span class="s05-status" data-state="{{ row.state }}">{{ row.label }}</span></span><span role="cell"><time datetime="{{ row.stamp|replace(' ','T') }}Z">{{ row.stamp }}</time></span></div>{% endfor %}
+  </div>
+  <div class="s05-pagination"><span>Showing {{ tickets.first }}–{{ tickets.first+tickets.rows|length-1 }} of {{ tickets.matching }} tickets</span>
+    {% if tickets.pages>1 %}<nav aria-label="Ticket activity pages">
+      {% if tickets.page>1 %}<a href="{{ report_url(filters.view,page=tickets.page-1,anchor='s05-recent-activity') }}" aria-label="Previous page">{{ icon('chevron-left') }}</a>{% endif %}
+      <span aria-current="page">Page {{ tickets.page }} of {{ tickets.pages }}</span>
+      {% if tickets.page<tickets.pages %}<a href="{{ report_url(filters.view,page=tickets.page+1,anchor='s05-recent-activity') }}" aria-label="Next page">{{ icon('chevron-right') }}</a>{% endif %}
+    </nav>{% endif %}
+  </div>
+  {% else %}<p class="s05-empty">{{ 'No tickets match these filters.' if tickets.total else 'No tickets were opened in this scope.' }}</p>{% endif %}
+  {% else %}<p class="s05-empty">Ticket records are temporarily unavailable.</p>{% endif %}
+</section>

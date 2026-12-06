@@ -1,5 +1,17 @@
-<div class="studio-quick-links">
-<a href="{{ url_for('admin.pending_books') }}"><span class="studio-quick-icon"><i class="bi bi-inbox" aria-hidden="true"></i></span><strong>Review submissions</strong><span>Discover what's ready for the library.</span><i class="bi bi-arrow-right studio-quick-arrow" aria-hidden="true"></i></a>
-<a href="{{ url_for('admin.pending_deletions') }}"><span class="studio-quick-icon teal"><i class="bi bi-shield-check" aria-hidden="true"></i></span><strong>Account requests</strong><span>Review verified deletion requests.</span><i class="bi bi-arrow-right studio-quick-arrow" aria-hidden="true"></i></a>
-<a href="{{ url_for('admin.suggestions_manage') }}"><span class="studio-quick-icon"><i class="bi bi-chat-heart" aria-hidden="true"></i></span><strong>Listen & respond</strong><span>Make space for your community's ideas.</span><i class="bi bi-arrow-right studio-quick-arrow" aria-hidden="true"></i></a>
-</div>
+<ul class="studio-dashboard-queue-list">
+  {% set queues=[
+    ('books','Review book submissions','inbox',url_for('admin.pending_books'),'Books pending review'),
+    ('deletions','Review account requests','user-minus',url_for('admin.pending_deletions',status='requested'),'Requests awaiting a decision'),
+    ('help','Review help content','book',url_for('admin.help_articles',state='pending'),'Articles pending review'),
+    ('issues','Review escalated issues','message',url_for('admin.support_tickets'),'Escalated tickets')
+  ] %}
+  {% if studio_user and studio_user.owner %}
+  {% set queues=queues+[('support','Manage Support team','users',url_for('admin.support_team'),'Active eligible Support grants, excluding the owner')] %}
+  {% endif %}
+  {% if studio_user and studio_user.support %}
+  {% set queues=queues+[(none,'Community inbox','lightbulb','/official-support/inbox','Reader suggestions and feedback')] %}
+  {% endif %}
+  {% for key,label,glyph,href,description in queues %}
+  <li><a href="{{ href }}">{{ icon(glyph) }}<span><strong>{{ label }}</strong><small>{{ description }}</small></span>{% if key %}<span class="studio-action-count" data-overview-queue="{{ key }}" aria-label="Count loading">…</span>{% endif %}{{ icon('arrow-right','studio-action-arrow') }}</a></li>
+  {% endfor %}
+</ul>

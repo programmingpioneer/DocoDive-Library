@@ -1,0 +1,49 @@
+{% extends 'user/base.html' %}
+{% from 'user/_icons.html' import icon %}
+{% block title %}My Contributions | DocoDive{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/leaderboard.css',v='20261129-community') }}">{% endblock %}
+{% block content %}
+<section class="container public-search-page contributions-page">
+  <header class="public-search-header contributions-heading">
+    <div><h1>{{ icon('upload') }} My Contributions</h1>
+    <p>Track your book submissions and their review status.</p></div>
+    <div class="contributions-actions">
+      <a href="/user/upload" class="btn btn-primary">{{ icon('upload') }} Upload a book</a>
+      <a href="/community-guidelines#sharing" class="btn btn-outline-primary">{{ icon('shield') }} Submission guidelines</a>
+    </div>
+  </header>
+  {% set community_section = 'contributions' %}{% include 'user/_community_sections.html' %}
+  {% set filters = [('all','All uploads','book'),('approved','Approved','check-circle'),('pending','Pending review','clock'),('rejected','Rejected','info')] %}
+  <nav class="contributions-totals" aria-label="Filter contributions by status">
+    {% for key, name, glyph in filters %}
+    <a href="{{ url_for('reader_contributions', status=key) }}" data-contribution-status="{{ key }}"{% if key == status %} aria-current="page"{% endif %}>{{ icon(glyph) }}<span><strong>{{ counts[key] }}</strong>{{ name }}</span></a>
+    {% endfor %}
+  </nav>
+  <section class="public-search-group" aria-labelledby="contributions-list-title">
+    <div class="public-section-heading">
+      <h2 id="contributions-list-title">{{ icon('file') }} {{ dict(all='Submission history', pending='Pending review', approved='Approved books', rejected='Rejected submissions')[status] }}</h2>
+      {% if total %}<span class="text-muted">{{ (page - 1) * per_page + 1 }}–{{ [page * per_page, total]|min }} of {{ total }}</span>{% endif %}
+    </div>
+    {% if uploads %}
+    <ul class="contributions-records">
+    {% for book in uploads %}
+      <li>{{ icon('book') }}
+        <div><strong>{% if book.status == 'approved' %}<a href="/book/{{ book.id }}">{{ book.title or 'Untitled book' }}</a>{% else %}{{ book.title or 'Untitled book' }}{% endif %}</strong>
+          <small>{{ book.author or 'Unknown author' }}{% if book.created_at[:10]|length == 10 %} · {{ book.created_at[:10] }} UTC{% endif %}</small></div>
+        <span class="contribution-state" data-contribution-status="{{ book.status or 'unknown' }}">{{ dict(pending='Pending review',approved='Approved',rejected='Rejected').get(book.status, 'Status unavailable') }}</span>
+      </li>
+    {% endfor %}
+    </ul>
+    {% else %}
+      <p class="text-muted">{{ 'You have no book submissions yet.' if status == 'all' else 'You have no submissions with this status.' }}</p>
+    {% endif %}
+    {% if pages > 1 %}
+    <nav class="contributions-pages" aria-label="Contribution pages">
+      {% if page > 1 %}<a class="btn btn-outline-primary" href="{{ url_for('reader_contributions', status=status, page=page-1) }}">{{ icon('arrow-left') }} Previous</a>{% endif %}
+      <span aria-current="page">Page {{ page }} of {{ pages }}</span>
+      {% if page < pages %}<a class="btn btn-outline-primary" href="{{ url_for('reader_contributions', status=status, page=page+1) }}">Next {{ icon('arrow-right') }}</a>{% endif %}
+    </nav>
+    {% endif %}
+  </section>
+</section>
+{% endblock %}

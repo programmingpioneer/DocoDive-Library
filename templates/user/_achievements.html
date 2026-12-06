@@ -1,17 +1,53 @@
 {% from 'user/_icons.html' import icon %}
-{% macro achievement_panel(summary, owner=false) %}
-<section class="achievement-panel" data-achievements>
+{% macro badge_art(glyph, metric, state='unlocked') %}
+<span class="badge-medallion" data-badge-metric="{{ metric }}" data-badge-art-state="{{ state }}" aria-hidden="true">
+  <svg class="badge-facets" viewBox="0 0 64 64" focusable="false">
+    <path class="badge-facet-base" d="M32 2 58 17v30L32 62 6 47V17z"/>
+    <path class="badge-facet-border" d="m32 8 21 12v24L32 56 11 44V20z"/>
+    <path class="badge-facet-light" d="M32 2 6 17l5 3L32 8l21 12 5-3z"/>
+    <path class="badge-facet-shadow" d="m6 47 5-3 21 12 21-12 5 3-26 15z"/>
+  </svg>
+  {{ icon(glyph) }}
+</span>
+{% endmacro %}
+{% macro achievement_panel(summary, owner=false, workspace=false) %}
+<section class="achievement-panel{% if workspace %} library-achievement-panel{% endif %}" data-achievements{% if owner %} id="achievements"{% endif %}>
   <header class="panel-heading"><div><p class="community-kicker">LEARNING MILESTONES</p><h2>{{ icon('award') }} {{ 'Your achievements' if owner else 'Achievements' }}</h2></div><span class="achievement-count">{{ summary.unlocked_count }} / {{ summary['items']|length }} unlocked</span></header>
-  <p class="panel-intro">Every small step counts. Milestones reflect recorded downloads, favorites, reviews and the longest daily streak.</p>
+  <p class="panel-intro">{% if workspace %}Milestones use recorded download-link visits, favorites, reviews and sign-ins.{% else %}Every small step counts. Milestones reflect recorded downloads, favorites, reviews and the longest daily streak.{% endif %}</p>
   <div class="achievement-overview"><progress value="{{ summary.completion }}" max="100" aria-label="Achievement completion">{{ summary.completion }}%</progress><span>{{ summary.completion }}% complete</span></div>
+  {% if workspace %}
+  {% set started=summary['items']|rejectattr('unlocked')|selectattr('current')|list|length %}
+  <nav class="achievement-filters" aria-label="Filter achievements" data-achievement-workspace-filters hidden>
+    <button type="button" data-achievement-filter="all" aria-pressed="true">All <span>{{ summary['items']|length }}</span></button>
+    <button type="button" data-achievement-filter="unlocked" aria-pressed="false">{{ icon('check-circle') }} Earned <span>{{ summary.unlocked_count }}</span></button>
+    <button type="button" data-achievement-filter="progress" aria-pressed="false">{{ icon('chart') }} In progress <span>{{ started }}</span></button>
+    <button type="button" data-achievement-filter="locked" aria-pressed="false">{{ icon('lock') }} Locked <span>{{ summary['items']|length - summary.unlocked_count - started }}</span></button>
+  </nav>
+  <p class="visually-hidden" role="status" data-achievement-results></p>
+  {% else %}
   <nav class="achievement-filters" aria-label="Filter achievements"><button type="button" data-achievement-filter="all" aria-pressed="true">All milestones</button><button type="button" data-achievement-filter="unlocked" aria-pressed="false">{{ icon('check-circle') }} Unlocked</button><button type="button" data-achievement-filter="locked" aria-pressed="false">{{ icon('lock') }} In progress</button></nav>
+  {% endif %}
   <div class="achievement-grid">
     {% for b in summary['items'] %}
-    <article class="achievement-card{% if b.unlocked %} is-unlocked{% endif %}" data-milestone="{{ b.key }}" data-achievement-state="{{ 'unlocked' if b.unlocked else 'locked' }}">
+    {% set state='unlocked' if b.unlocked else 'progress' if workspace and b.current else 'locked' %}
+    <article class="achievement-card{% if b.unlocked %} is-unlocked{% endif %}" data-milestone="{{ b.key }}" data-achievement-state="{{ state }}">
+      {% if workspace %}
+      <div class="achievement-identity">
+        {{ badge_art(b.icon, b.metric, state) }}
+        <div><h3>{{ b.name }}</h3><span class="milestone-status">{{ icon('check' if b.unlocked else 'lock' if state == 'locked' else 'chart') }} {{ 'Earned' if b.unlocked else 'In progress' if state == 'progress' else 'Locked' }}</span></div>
+      </div>
+      <details class="milestone-requirement">
+        <summary>Requirement<span class="visually-hidden"> for {{ b.name }}</span>{{ icon('chevron-down') }}</summary>
+        <p class="milestone-target">{{ b.threshold }} {{ 'download-link visits' if b.metric == 'downloads' else 'consecutive sign-in days' if b.metric == 'longest' else b.unit }}</p>
+        <progress value="{{ b.progress }}" max="100" aria-label="{{ b.name }} progress">{{ b.progress }}%</progress>
+        <div class="milestone-progress-text"><strong>{{ [b.current,b.threshold]|min }} / {{ b.threshold }}</strong><span>{{ 'Complete' if b.unlocked else (b.remaining|string) ~ ' to go' }}</span></div>
+      </details>
+      {% else %}
       <div class="milestone-heading"><span class="milestone-icon">{{ icon(b.icon) }}</span><span class="milestone-status">{{ icon('check' if b.unlocked else 'lock') }} {{ 'Unlocked' if b.unlocked else 'In progress' }}</span></div>
       <h3>{{ b.name }}</h3><p class="milestone-target">{{ b.threshold }} {{ b.unit }}</p>
       <progress value="{{ b.progress }}" max="100" aria-label="{{ b.name }} progress">{{ b.progress }}%</progress>
       <div class="milestone-progress-text"><strong>{{ [b.current,b.threshold]|min }} / {{ b.threshold }}</strong><span>{{ 'Complete' if b.unlocked else (b.remaining|string) ~ ' to go' }}</span></div>
+      {% endif %}
     </article>
     {% endfor %}
   </div>

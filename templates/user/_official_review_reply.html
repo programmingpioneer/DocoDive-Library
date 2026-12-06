@@ -1,0 +1,23 @@
+{% from 'user/_moderation_controls.html' import own_reply_controls %}
+{% macro staff_tick_label(kind) -%}
+  {%- if kind == 'admin' -%}Official DocoDive administrator{%- elif kind == 'support' -%}Verified DocoDive support representative{%- endif -%}
+{%- endmacro %}
+{% macro verified_tick(kind, focusable=false) %}
+  {% if kind in ('admin', 'support') %}
+    {% set tooltip='Verified DocoDive Administrator' if kind=='admin' else 'Official DocoDive Support Team' %}
+    <span class="official-review-check staff-tick-{{ kind }}" role="img" aria-label="{{ staff_tick_label(kind) }}" title="{{ tooltip }}"{% if focusable %} tabindex="0"{% endif %}></span>
+  {% endif %}
+{% endmacro %}
+{% macro official_review_reply(text='', profile=false, owned_id=none, badge=none) %}
+<div class="reader-official-reply" data-own-reply>
+  <div class="official-review-identity">
+    <span class="official-review-name">
+      {% if profile %}<a data-official-reply-profile>{% else %}<span>{% endif %}DocoDive Official{% if profile %}</a>{% else %}</span>{% endif %}
+      {{ verified_tick(badge) }}
+    </span>
+    {% if profile %}<small data-official-reply-date></small>{% endif %}
+  </div>
+  <p data-official-reply-text>{{ text }}</p>
+  {% if owned_id %}{{ own_reply_controls('review', owned_id) }}{% endif %}
+</div>
+{% endmacro %}

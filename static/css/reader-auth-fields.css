@@ -1,0 +1,57 @@
+.auth-password-strength {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block: 8px 2px;
+  color: var(--ui-muted, #475569);
+  font-size: .81rem;
+}
+
+.auth-strength-track {
+  display: block;
+  flex: 1 1 40px;
+  min-width: 30px;
+  height: 5px;
+  background: var(--ui-line, #d4ddeb);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.auth-strength-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+[data-level="short"] .auth-strength-track > span {
+  width: 28%;
+  background: var(--ui-danger, #aa1738);
+}
+
+[data-level="fair"] .auth-strength-track > span {
+  width: 65%;
+  background: var(--ui-warning, #9a6100);
+}
+
+[data-level="strong"] .auth-strength-track > span {
+  width: 100%;
+  background: var(--ui-success, #117456);
+}
+
+.auth-suggest-password {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-accent, var(--auth-accent, #3643a3));
+  font-size: .85rem;
+  font-weight: 650;
+  text-align: start;
+  cursor: pointer;
+}
+
+.auth-suggest-password:hover { text-decoration: underline; }
+
+:is(.auth-password-strength, .auth-suggest-password, [data-auth-password], [data-eye-open], [data-eye-closed])[hidden] {
+  display: none !important;
+}

@@ -1,0 +1,4 @@
+{# Shared, locally bundled Phosphor regular icons; MIT license in static/vendor/phosphor. #}
+{% from 'user/_icons.html' import icon as shared_icon %}
+{% macro icon(name,class_name='') -%}{{ shared_icon(name,'studio-icon ' ~ class_name) }}{%- endmacro %}
+{% macro sprite() -%}{%- endmacro %}

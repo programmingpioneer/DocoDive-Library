@@ -1,4 +1,6 @@
-{% extends 'user/_lesson_base.html' %}
+{% extends 'user/python/_base.html' %}
+{% from 'user/python/_code.html' import code_block %}
+{% from 'user/_learning_storage.html' import learning_storage_key with context %}
 {% from 'user/_icons.html' import icon %}
 {% block title %}Python Practice & Coding Challenges | DocoDive{% endblock %}
 {% block meta_description %}Practice Python with interactive coding challenges, debugging tasks, output prediction, and quizzes from beginner to advanced.{% endblock %}
@@ -58,11 +60,6 @@
   .progress-fill { height: 100%; background:linear-gradient(90deg,var(--ui-primary),var(--ui-primary)); border-radius: 50px; transition: width .4s; }
 
   .challenge-card { background:var(--ui-surface); border:1px solid var(--ui-line); border-radius: 16px; padding: 22px; }
-  .code-block {
-    background:var(--ui-surface-alt); color:var(--ui-accent); border-radius: 12px; padding: 16px;
-    font-family: Consolas, Monaco, monospace; font-size: 0.88rem; line-height: 1.6;
-    white-space: pre-wrap; word-break: break-word; margin: 10px 0;
-  }
   .q-tag { background:var(--ui-surface-soft); color:var(--ui-accent); border:1px solid var(--ui-line); border-radius: 50px; padding: 3px 10px; font-size: 0.7rem; font-weight: 600; }
   .tag-easy { background:var(--ui-surface-soft); color:var(--ui-accent); border-color:var(--ui-line); }
   .tag-medium { background:var(--ui-surface-soft); color:var(--ui-accent); border-color:var(--ui-line); }
@@ -151,12 +148,16 @@
 {{ super() }}
 {% endblock %}
 
-{% block lesson_content %}
-<section class="container py-5">
+{% block python_content %}
+<section class="container python-practice">
   {% include 'user/_practice_overview.html' %}
+  {% if config is defined and config.get('ASSESSMENT_PILOT_ENABLED') and session.get('user_id') %}
+  <p><a class="btn btn-outline-primary" href="{{ url_for('assessment.index') }}">{{ icon('book') }} Open the Python assessment</a></p>
+  {% endif %}
+  <template id="practice-code-template">{{ code_block('') }}</template>
 
-  <div id="setupPanel" class="setup-box mb-4" aria-labelledby="practice-setup-title">
-    <div class="learning-practice-intro"><span class="learning-eyebrow">EXERCISES &amp; QUIZZES</span><h2 id="practice-setup-title">Choose your practice session</h2><p>Set a level, topic and question type, then start with the ideas you want to strengthen.</p></div>
+  <div id="setupPanel" class="setup-box mb-4" aria-labelledby="practice-setup-title" inert>
+    <div class="learning-practice-intro"><h2 id="practice-setup-title">{{ icon('sliders') }} Choose your practice session</h2></div>
     <div class="mb-4">
       <div class="setup-label">{{ icon('chart', 'me-1') }}1. Choose Level</div>
       <div class="level-tabs">
@@ -197,6 +198,7 @@
         </select>
       </div>
     </div>
+    <p id="practiceSetupError" class="practice-setup-error" role="alert" tabindex="-1" hidden></p>
     <button class="btn btn-primary rounded-pill w-100 py-3" style="background:var(--ui-primary);border-color:var(--ui-line);" onclick="startSession()">
       {{ icon('arrow-right', 'me-1') }}Start Practice
     </button>
@@ -274,9 +276,9 @@
 {% block scripts %}
 <script>
   const PRACTICE_DATA = {{ practice_items|tojson }};
-  const LS_SPACED = 'doco_spaced_rep';
-  const LS_MISTAKES = 'doco_mistakes';
-  const LS_TOPICS = 'doco_topic_stats';
+  const LS_SPACED = {{ learning_storage_key('doco_spaced_rep')|tojson }};
+  const LS_MISTAKES = {{ learning_storage_key('doco_mistakes')|tojson }};
+  const LS_TOPICS = {{ learning_storage_key('doco_topic_stats')|tojson }};
 
   let currentLevel = 'beginner';
   let currentTopic = '';
@@ -341,30 +343,40 @@
 
   function renderTopics() {
     const container = document.getElementById('topicChips');
-    const topics = [...new Set(PRACTICE_DATA.filter(q => q.level === currentLevel).map(q => q.topic))];
+    const topics = new Map();
+    for (const question of PRACTICE_DATA) {
+      if (question.level === currentLevel) topics.set(question.topic, (topics.get(question.topic) || 0) + 1);
+    }
     container.innerHTML = '';
     const allChip = document.createElement('button');
     allChip.className = 'topic-chip active'; allChip.type='button'; allChip.setAttribute('aria-pressed','true');
     allChip.textContent = 'All Topics';
     allChip.onclick = () => selectTopic('', allChip);
     container.appendChild(allChip);
-    topics.forEach(topic => {
+    topics.forEach((count, topic) => {
       const chip = document.createElement('button');
       chip.className = 'topic-chip'; chip.type='button'; chip.setAttribute('aria-pressed','false');
-      chip.textContent = topic;
+      chip.textContent = topic + ' (' + count + ')';
       chip.onclick = () => selectTopic(topic, chip);
       container.appendChild(chip);
     });
   }
 
   function startSession() {
+    const notice = document.getElementById('practiceSetupError');
+    notice.hidden = true;
     const difficulty = document.getElementById('difficultySelect').value;
     const type = document.getElementById('typeSelect').value;
     filteredPool = PRACTICE_DATA.filter(q => q.level === currentLevel);
     if (currentTopic) filteredPool = filteredPool.filter(q => q.topic === currentTopic);
     if (difficulty !== 'all') filteredPool = filteredPool.filter(q => q.difficulty === difficulty);
     if (type !== 'all') filteredPool = filteredPool.filter(q => q.type === type);
-    if (filteredPool.length === 0) { alert('No challenges for this selection.'); return; }
+    if (filteredPool.length === 0) {
+      notice.textContent = 'No challenges match these filters. Try another topic, difficulty, or type.';
+      notice.hidden = false;
+      notice.focus();
+      return;
+    }
     beginSession(currentTopic || 'Mixed');
   }
 
@@ -410,25 +422,26 @@
     const q = pickChallenge();
     currentQ = q;
     currentAttemptAnswered = false;
-    document.getElementById('sessionTopic').textContent = session.topic + ' Practice';
+    const levelLabel = q.level[0].toUpperCase() + q.level.slice(1);
+    document.getElementById('sessionTopic').textContent = levelLabel + ' · ' + session.topic + ' Practice';
     document.getElementById('sessionCounter').textContent = 'Solved: ' + session.total;
     document.getElementById('correctCount').textContent = session.correct;
     document.getElementById('wrongCount').textContent = session.wrong;
     document.getElementById('accuracyCount').textContent = calcAccuracy();
-    const lc = {beginner:'tag-easy',intermediate:'tag-medium',advanced:'tag-hard'}[q.level] || 'tag-medium';
+    const lc = {easy:'tag-easy',medium:'tag-medium',hard:'tag-hard'}[q.difficulty] || 'tag-medium';
     let html = `
       <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
         <span class="q-tag">${escapeHtml(q.topic)}</span><span class="q-tag ${lc}">${escapeHtml(q.difficulty)}</span><span class="ms-auto type-badge">${escapeHtml(q.type)}</span>
       </div>
       <h2 class="h5 fw-bold mb-2" style="color:var(--ui-accent);">${escapeHtml(q.title)}</h2>
       <p class="fw-semibold mb-3" style="color:var(--ui-accent);">${escapeHtml(q.question)}</p>`;
-    if (q.code) html += `<pre class="code-block">${escapeHtml(q.code)}</pre>`;
+    if (q.code || q.starter_code) html += '<div data-practice-code></div>';
     if (q.type === 'mcq' && q.options) {
       html += '<div class="mb-2" id="mcqOptions">';
       q.options.forEach(opt => { html += `<button class="mcq-option" onclick="checkMcq(this,'${q.id}')">${escapeHtml(opt)}</button>`; });
       html += '</div>';
     } else {
-      html += `<textarea id="answerText" class="answer-input mb-2" rows="3" placeholder="Type your answer..."></textarea>`;
+      html += `<textarea id="answerText" class="answer-input mb-2" rows="3" aria-label="Your answer" placeholder="Type your answer..."></textarea>`;
       html += `<div class="d-flex flex-wrap gap-2 mt-1"><button class="btn btn-primary rounded-pill px-4" style="background:var(--ui-primary);border-color:var(--ui-line);" onclick="checkText('${q.id}')"><i class="bi bi-check2-circle me-1"></i>Check Answer</button></div>`;
     }
     html += `<div class="d-flex flex-wrap gap-2 align-items-center mt-2">
@@ -438,9 +451,18 @@
       <button class="btn btn-outline-warning rounded-pill px-3" onclick="showHint(3)"><i class="bi bi-lightbulb me-1"></i>Hint 3</button>
     </div>`;
     html += '<div class="hint-ladder-box" id="hintLadderBox"></div>';
-    html += '<div class="feedback-box" id="fb"></div><div class="explanation-box d-none" id="explanationBox"></div><div class="hint-box" id="hintBox"></div>';
-    document.getElementById('challengeCard').innerHTML = html;
-    window.scrollTo({ top: document.getElementById('challengeCard').offsetTop - 100, behavior: 'smooth' });
+    html += '<div class="feedback-box" id="fb" role="status" tabindex="-1"></div><div class="explanation-box d-none" id="explanationBox"></div><div class="hint-box" id="hintBox"></div>';
+    const card = document.getElementById('challengeCard');
+    card.innerHTML = html;
+    if (q.code || q.starter_code) {
+      const codeBlock = document.getElementById('practice-code-template').content.cloneNode(true);
+      codeBlock.querySelector('[data-code-content]').textContent = q.code || q.starter_code;
+      codeBlock.querySelector('[data-code-label]').textContent = q.code ? 'Python' : 'Python · Starter code';
+      card.querySelector('[data-practice-code]').replaceWith(codeBlock);
+    }
+    const title = card.querySelector('h2');
+    title.tabIndex = -1;
+    title.focus();
   }
 
   function afterAnswer(isCorrect, q, userAnswer) {
@@ -495,6 +517,7 @@
     }
 
     exBox.classList.remove('d-none');
+    fb.focus?.();
     exBox.innerHTML = '<strong>💡 Explanation:</strong> ' + escapeHtml(q.explanation || 'No explanation provided.') + '<div class="text-muted small mt-1"><span class="spinner-border spinner-border-sm me-1"></span>Loading deeper AI explanation…</div>';
 
     fetchDeepExplanation(q).then(deep => {
@@ -739,7 +762,10 @@
 
   function escapeHtml(t) { const d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
 
-  document.addEventListener('DOMContentLoaded', renderTopics);
+  document.addEventListener('DOMContentLoaded', () => {
+    renderTopics();
+    document.getElementById('setupPanel').inert = false;
+  });
 </script>
 
 {{ super() }}

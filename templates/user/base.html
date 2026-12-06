@@ -2,6 +2,7 @@
 <!doctype html>
 <html lang="en">
   <head>
+{% block critical_preloads %}{% endblock %}
 <meta name="csrf-token" content="{{ session.get('_csrf_token','') }}">
 <script src="{{ url_for('static',filename='js/csrf.js') }}"></script>
     <meta charset="UTF-8" />
@@ -18,8 +19,6 @@
     />
 
     <link rel="stylesheet" href="{{ url_for('static',filename='css/toast.css') }}">
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
     <link rel="dns-prefetch" href="https://unpkg.com" />
 
@@ -62,21 +61,16 @@
     <script type="application/ld+json">{{ {'@context':'https://schema.org','@type':'Organization','name':'DocoDive','url':seo_home,'logo':seo_absolute(url_for('static',filename='images/docoDive-og.jpg'))}|tojson }}</script>
     {% endif %}
     {% endblock %}
-
-    <link
-      href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap"
-      rel="stylesheet"
-      media="print"
-      onload="this.media = 'all'"
-    />
     <link
       href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
       rel="stylesheet"
     />
+    {% if request.endpoint not in ('all_books', 'book_categories', 'public_search', 'user_notifications', 'user_notification_detail', 'user_preferences') %}
     <link
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css"
     />
+    {% endif %}
     <link href="https://unpkg.com/aos@2.3.1/dist/aos.css" rel="stylesheet" />
     <link
       rel="stylesheet"
@@ -598,251 +592,6 @@
         }
       }
 
-      /* ---------- AUTH MODAL STYLING ---------- */
-      .auth-modal .modal-content {
-        background: rgba(255, 255, 255, 0.9);
-        backdrop-filter: blur(25px);
-        border: 1px solid rgba(255, 255, 255, 0.5);
-        border-radius: 28px;
-        box-shadow: 0 20px 50px rgba(30, 27, 75, 0.15);
-      }
-      .auth-modal .modal-body {
-        padding: 2rem 1.8rem;
-      }
-      .auth-tabs {
-        display: flex;
-        border-bottom: 1px solid #e0e7ff;
-        margin-bottom: 1.5rem;
-      }
-      .auth-tab {
-        flex: 1;
-        text-align: center;
-        padding: 10px 0;
-        font-weight: 600;
-        font-size: 1rem;
-        color: #6b7280;
-        background: none;
-        border: none;
-        border-bottom: 3px solid transparent;
-        cursor: pointer;
-        transition: 0.3s;
-      }
-      .auth-tab.active {
-        color: #4338ca;
-        border-bottom-color: #4338ca;
-      }
-      .auth-modal .form-control {
-        background: rgba(255, 255, 255, 0.95);
-        border: 1px solid #e0e7ff;
-        border-radius: 14px;
-        padding: 12px 16px;
-        font-size: 0.95rem;
-        transition: all 0.2s;
-      }
-      .auth-modal .form-control:focus {
-        border-color: #4338ca;
-        box-shadow: 0 0 0 3px rgba(67, 56, 202, 0.15);
-      }
-      .auth-modal .form-control.is-valid {
-        border-color: #10b981 !important;
-        box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15) !important;
-      }
-      .auth-modal .form-control.is-invalid {
-        border-color: #ef4444 !important;
-        box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.15) !important;
-      }
-      .auth-modal .btn-primary-custom {
-        background: #1e1b4b;
-        border: none;
-        border-radius: 50px;
-        padding: 14px;
-        font-weight: 600;
-        font-size: 1rem;
-        color: white;
-        letter-spacing: 0.3px;
-        box-shadow: 0 10px 25px rgba(30, 27, 75, 0.3);
-        transition: all 0.3s;
-      }
-      .auth-modal .btn-primary-custom:hover {
-        background: #312e81;
-        transform: translateY(-2px);
-        box-shadow: 0 15px 30px rgba(30, 27, 75, 0.4);
-        color: white;
-      }
-      .auth-modal .social-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.5rem;
-        padding: 10px 18px;
-        border-radius: 50px;
-        font-weight: 600;
-        font-size: 0.9rem;
-        background: white;
-        border: 1px solid #e2e8f0;
-        color: #1e293b;
-        transition: all 0.25s ease;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
-        text-decoration: none;
-        min-width: 100px;
-      }
-      .auth-modal .social-btn:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1);
-      }
-      .auth-modal .social-btn.google {
-        color: #ea4335;
-        border-color: #fce8e6;
-      }
-      .auth-modal .social-btn.google:hover {
-        background: #fef2f2;
-      }
-      .auth-modal .social-btn.github {
-        color: #24292f;
-        border-color: #d0d7de;
-      }
-      .auth-modal .social-btn.github:hover {
-        background: #f6f8fa;
-      }
-      .auth-modal .social-btn.facebook {
-        color: #1877f2;
-        border-color: #d6e4ff;
-      }
-      .auth-modal .social-btn.facebook:hover {
-        background: #f0f5ff;
-      }
-
-      .username-hint {
-        display: flex;
-        align-items: center;
-        gap: 0.4rem;
-        margin-top: 0.5rem;
-        font-size: 0.75rem;
-        color: #6b7280;
-        background: rgba(67, 56, 202, 0.04);
-        border-radius: 10px;
-        padding: 0.5rem 0.75rem;
-        border-left: 3px solid #4338ca;
-      }
-      .username-hint {
-        display: none;
-      }
-      #modalUsername:focus + .username-hint {
-        display: flex;
-      }
-
-      /* ---------- SHOW PASSWORD BOX ---------- */
-      .show-password-box {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin-bottom: 1rem;
-        font-size: 0.85rem;
-        color: #4b5563;
-        cursor: pointer;
-        user-select: none;
-      }
-      .show-password-box input[type="checkbox"] {
-        width: 16px;
-        height: 16px;
-        accent-color: #4338ca;
-        cursor: pointer;
-      }
-
-      /* ---------- BOTTOM LINKS ---------- */
-      .modal-bottom-links {
-        margin-top: 1.8rem;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 1rem;
-      }
-      .modal-bottom-links .forgot-link {
-        font-size: 0.9rem;
-        color: #4338ca;
-        text-decoration: none;
-        font-weight: 500;
-      }
-      .modal-bottom-links .forgot-link:hover {
-        text-decoration: underline;
-      }
-      .modal-bottom-links .social-login {
-        width: 100%;
-      }
-      .modal-bottom-links .social-divider {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-        margin-bottom: 1rem;
-        color: #6b7280;
-        font-size: 0.8rem;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-      }
-      .modal-bottom-links .social-divider::before,
-      .modal-bottom-links .social-divider::after {
-        content: "";
-        flex: 1;
-        height: 1px;
-        background: linear-gradient(
-          to right,
-          transparent,
-          #cbd5e1,
-          transparent
-        );
-      }
-      .modal-bottom-links .social-buttons {
-        display: flex;
-        justify-content: center;
-        gap: 0.75rem;
-        flex-wrap: wrap;
-      }
-      .modal-bottom-links .footer-links {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
-        gap: 1.2rem;
-        font-size: 0.85rem;
-        font-weight: 500;
-        margin-top: 0.5rem;
-      }
-      .modal-bottom-links .footer-links a {
-        color: #4338ca;
-        text-decoration: none;
-      }
-      .modal-bottom-links .footer-links a:hover {
-        text-decoration: underline;
-      }
-
-      @media (max-width: 576px) {
-        .auth-modal .modal-body {
-          padding: 1.5rem 1.2rem;
-        }
-        .auth-modal .form-control {
-          padding: 10px 14px;
-          font-size: 0.9rem;
-        }
-        .auth-modal .btn-primary-custom {
-          padding: 12px;
-          font-size: 0.95rem;
-        }
-        .auth-tab {
-          font-size: 0.9rem;
-        }
-      }
-
-      .auth-modal.fade .modal-dialog {
-        transform: translateY(30px);
-        opacity: 0;
-        transition:
-          transform 0.4s ease-out,
-          opacity 0.4s ease-out;
-      }
-      .auth-modal.fade.show .modal-dialog {
-        transform: translateY(0);
-        opacity: 1;
-      }
-
       .btn,
       .nav-link,
       .product-card,
@@ -963,7 +712,7 @@
       .book-card,
       .btn,
       .btn-primary-custom,
-      form button[type="submit"] {
+      form:not(.auth-form,.library-native-form) button[type="submit"] {
         backface-visibility: hidden;
         transform: translateZ(0);
       }
@@ -1136,7 +885,7 @@
       .btn:active {
         transform: scale(0.97);
       }
-      .btn::after {
+      .btn:not(:where([aria-busy="true"]))::after {
         content: "";
         position: absolute;
         top: 50%;
@@ -1151,14 +900,14 @@
           height 0.6s,
           opacity 0.6s;
       }
-      .btn:active::after {
+      .btn:not(:where([aria-busy="true"])):active::after {
         width: 300px;
         height: 300px;
         opacity: 0;
       }
 
       /* ========== MODERN SUBMIT BUTTON ========== */
-      form button[type="submit"] {
+      form:not(.auth-form,.library-native-form) button[type="submit"] {
         position: relative;
         display: inline-flex;
         align-items: center;
@@ -1180,15 +929,15 @@
         width: auto;
         min-width: 160px;
       }
-      form button[type="submit"]:hover {
+      form:not(.auth-form,.library-native-form) button[type="submit"]:hover {
         transform: translateY(-2px);
         box-shadow: 0 12px 28px rgba(67, 56, 202, 0.4);
         background-position: right center;
       }
-      form button[type="submit"]:active {
+      form:not(.auth-form,.library-native-form) button[type="submit"]:active {
         transform: scale(0.97);
       }
-      form button[type="submit"]::after {
+      form:not(.auth-form,.library-native-form) button[type="submit"]:not(:where([aria-busy="true"]))::after {
         content: "";
         position: absolute;
         top: 50%;
@@ -1204,12 +953,12 @@
           opacity 0.6s;
         z-index: 1;
       }
-      form button[type="submit"]:active::after {
+      form:not(.auth-form,.library-native-form) button[type="submit"]:not(:where([aria-busy="true"])):active::after {
         width: 300px;
         height: 300px;
         opacity: 0;
       }
-      form button[type="submit"]::before {
+      form:not(.auth-form,.library-native-form) button[type="submit"]::before {
         content: "";
         position: absolute;
         top: 0;
@@ -1226,12 +975,12 @@
         transition: left 0.75s ease;
         z-index: 1;
       }
-      form button[type="submit"]:hover::before {
+      form:not(.auth-form,.library-native-form) button[type="submit"]:hover::before {
         left: 125%;
       }
-      form button[type="submit"] .btn-text,
-      form button[type="submit"] .loading-text,
-      form button[type="submit"] .book-spinner {
+      form:not(.auth-form,.library-native-form) button[type="submit"] .btn-text,
+      form:not(.auth-form,.library-native-form) button[type="submit"] .loading-text,
+      form:not(.auth-form,.library-native-form) button[type="submit"] .book-spinner {
         position: relative;
         z-index: 2;
       }
@@ -1257,7 +1006,7 @@
       }
 
       @media (max-width: 576px) {
-        form button[type="submit"] {
+        form:not(.auth-form,.library-native-form) button[type="submit"] {
           width: 100%;
           padding: 12px 20px;
           font-size: 0.9rem;
@@ -1429,22 +1178,31 @@
       }
     </style>
 
-  <link rel="stylesheet" href="{{ url_for('static',filename='css/user.css', v='20261105-learning-theme-3') }}">
-<script defer src="{{ url_for('static',filename='js/user.js',v='20261107-reader-1') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static',filename='css/user.css', v='20261129-reader-auth') }}">
+<script defer src="{{ url_for('static',filename='js/user.js',v='20261128-preview-scroll') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static',filename='css/responsive.css',v='20261105-learning-theme-3') }}">
-<link rel="stylesheet" href="{{ url_for('static',filename='css/site-shell.css',v='20261105-final-2') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/site-shell.css',v='20261114-home-polish') }}">
 <link rel="stylesheet" href="{{ url_for('static',filename='css/ui-refinements.css',v='20261031-3') }}">
-<link rel="stylesheet" href="{{ url_for('static',filename='css/navigation.css',v='20261101-1') }}">
-<script defer src="{{ url_for('static',filename='js/navigation.js',v='20261105-refinement-1') }}"></script>
-<script defer src="{{ url_for('static',filename='js/notification-menu.js',v='20261105-refinement-1') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static',filename='css/navigation.css',v='20261115-avatar-crop') }}">
+<script defer src="{{ url_for('static',filename='js/navigation.js',v='20261116-public-drawer') }}"></script>
+<script defer src="{{ url_for('static',filename='js/notification-menu.js',v='20261128-u14-u15') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static',filename='css/book-cards.css',v='20261101-colour-1') }}">
 <link rel="stylesheet" href="{{ url_for('static',filename='css/privacy.css',v='20261031-reader-2') }}">
 <script defer src="{{ url_for('static',filename='js/privacy.js',v='20261031-reader-2') }}" data-preview="{{ 'true' if config.UI_PREVIEW else 'false' }}"></script>
-<link rel="stylesheet" href="{{ url_for('static',filename='css/home-auth-polish.css',v='20261105-practice-4') }}">
-<link rel="stylesheet" href="{{ url_for('static',filename='css/preview.css',v='20261107-reader-1') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/home-auth-polish.css',v='20261129-reader-auth') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/reader-auth-fields.css',v='20261116-reader-auth') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/preview.css',v='20261128-preview-scroll') }}">
 {% include 'shared/_experience_assets.html' %}
 <link rel="stylesheet" href="{{ url_for('static',filename='css/reading-controls.css',v='20261106-scroll-overlay-1') }}">
 <script defer src="{{ url_for('static',filename='js/reading-controls.js',v='20261105-practice-4') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static',filename='css/design-system.css',v='20261115-review-replies') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/public-refinements.css',v='20261115-home-icons') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/public-library.css',v='20261129-learning') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/library-shell.css',v='20261128-u14-u15') }}">
+<script defer src="{{ url_for('static',filename='js/library-shell.js',v='20261117-disclosure') }}"></script>
+{% if request.path == '/' or request.endpoint == 'home' %}<link rel="stylesheet" href="{{ url_for('static',filename='css/library-home.css',v='20261203-home') }}">{% endif %}
+<script defer src="{{ url_for('static',filename='js/asset-fallback.js',v='20261113-polish-3') }}"></script>
+{% if can_moderate_community and request.endpoint in ('book_detail','reviews_page','user_feedback') %}<link rel="stylesheet" href="{{ url_for('static',filename='css/community-moderation.css',v='20261114') }}">{% endif %}
 </head>
 
   <body data-public-site="true" data-page-home="{{ 'true' if request.endpoint == 'home' else 'false' }}"
@@ -1455,23 +1213,21 @@
 
     <!-- ================== NAVBAR ================== -->
     <nav
-      class="navbar navbar-expand-lg navbar-light bg-white py-3 sticky-top shadow-sm"
+      class="navbar navbar-expand-lg site-library-header sticky-top"
     >
-      <div class="container">
+      <div class="site-width site-header-inner">
         <a
-          class="navbar-brand fw-bolder fs-4 text-primary d-flex align-items-center gap-2"
+          class="navbar-brand site-wordmark"
           href="/"
         >
-          <div
-            class="bg-primary text-white rounded d-flex justify-content-center align-items-center"
-            style="width: 38px; height: 38px"
-          >
+          <span class="site-brand-mark">
             {{ icon('book') }}
-          </div>
+          </span>
           <span class="d-inline">DocoDive</span>
         </a>
 
-        <div class="d-flex align-items-center gap-2 order-lg-last">
+        <div class="site-header-actions d-flex align-items-center gap-2 order-lg-last">
+          <a class="public-library-nav-search" href="/search" aria-label="Search DocoDive">{{ icon('search') }}</a>
           <a
             href="https://github.com/programmingpioneer/DocoDive-Library"
             target="_blank"
@@ -1490,29 +1246,24 @@
           {% include 'user/_notification_menu.html' %}
           {% include 'user/_account_menu.html' %}
           {% else %}
-          <button
+          <a href="/user/login" data-open-auth-modal
             class="btn btn-outline-primary rounded-pill px-3 site-auth-button" aria-label="Log in or sign up"
-            onclick="showAuthModal(window.location.href)"
           >
             {{ icon('user') }} <span>Log in</span>
-          </button>
+          </a>
           {% endif %}
 
-          <button
-            class="navbar-toggler border-0 shadow-none ms-1"
-            type="button"
-            data-bs-toggle="collapse"
-            data-bs-target="#navbarMain"
-            aria-controls="navbarMain"
-            aria-expanded="false"
-            aria-label="Toggle navigation"
-          >
+          <a class="navbar-toggler border-0 shadow-none ms-1 public-mobile-menu-trigger" id="publicMobileMenuTrigger" href="/books"
+             aria-controls="publicMobileMenu" aria-haspopup="dialog" aria-label="Open navigation">
             {{ icon('menu') }}
-          </button>
+          </a>
         </div>
 
         <div class="collapse navbar-collapse" id="navbarMain">
           <ul class="navbar-nav me-auto mb-2 mb-lg-0 gap-1">
+            <li class="nav-item">
+              <a class="nav-link public-library-nav-link{% if request.path == '/' %} is-home-discovery{% endif %}" href="/books"{% if request.path == '/books' %} aria-current="page"{% endif %}>{{ icon('home' if request.path == '/' else 'book') }} Explore Books</a>
+            </li>
             <li class="nav-item dropdown">
               <button type="button"
                 class="nav-link dropdown-toggle"
@@ -1522,7 +1273,7 @@
                 data-bs-toggle="dropdown"
                 aria-expanded="false"
               >
-                {{ icon('book') }} Learning Hubs
+                {{ icon('graduation') }} Learning Hubs
               </button>
               {% include 'user/_learning_menu.html' %}
             </li>
@@ -1543,16 +1294,52 @@
             </li>
           </ul>
         </div>
+        {% if request.endpoint not in ('public_search', 'user_notifications', 'user_notification_detail', 'user_preferences', 'account_settings', 'account_deletion', 'user_profile', 'edit_profile') %}<div class="mobile-learning-discovery"><button type="button" data-open-learning-panel aria-haspopup="dialog" aria-controls="learning-subject-panel">{{ icon('book') }}<span><strong>Learning Hubs</strong><small>Guides, exercises &amp; related books</small></span>{{ icon('arrow-right') }}</button></div>{% endif %}
       </div>
     </nav>
+    <dialog class="public-mobile-menu" id="publicMobileMenu" aria-labelledby="publicMobileMenuTitle">
+      <header>
+        <h2 id="publicMobileMenuTitle">{{ icon('book') }} DocoDive</h2>
+        <form method="dialog"><button type="submit" aria-label="Close navigation">{{ icon('close') }}</button></form>
+      </header>
+      <nav aria-label="Mobile navigation">
+        <a href="/"{% if request.path == '/' %} aria-current="page"{% endif %}>{{ icon('home') }} Home</a>
+        <a href="/search"{% if request.path == '/search' %} aria-current="page"{% endif %}>{{ icon('search') }} Search</a>
+        <a href="/books"{% if request.path == '/books' %} aria-current="page"{% endif %}>{{ icon('book') }} Explore Books</a>
+        <a href="/learn"{% if request.path.startswith('/learn') %} aria-current="page"{% endif %}>{{ icon('graduation') }} Learning Hubs</a>
+        <a href="/feedback"{% if request.path == '/feedback' %} aria-current="page"{% endif %}>{{ icon('users') }} Community</a>
+        <a href="/user/upload"{% if request.path == '/user/upload' %} aria-current="page"{% endif %}>{{ icon('upload') }} Upload a book</a>
+      </nav>
+      <div class="public-mobile-menu-appearance"><span>Appearance</span>{% include 'shared/_theme_toggle.html' %}</div>
+    </dialog>
+    <dialog id="learning-subject-panel" class="learning-subject-panel" aria-labelledby="learning-panel-title">
+      <header><h2 id="learning-panel-title">Learning Hubs</h2><button type="button" data-close-learning-panel aria-label="Close learning hubs">{{ icon('close') }}</button></header>
+      {% with learning_panel=true %}{% include 'user/_learning_menu.html' %}{% endwith %}
+    </dialog>
+    <link rel="stylesheet" href="{{ url_for('static',filename='css/learning-panel.css',v='20261112-1') }}">
+    <script defer src="{{ url_for('static',filename='js/learning-panel.js',v='20261112-1') }}"></script>
 
     <!-- ================== MAIN CONTENT ================== -->
+    {% from 'user/_official_review_reply.html' import verified_tick %}
+    <template id="staff-tick-admin">{{ verified_tick('admin') }}</template>
+    <template id="staff-tick-support">{{ verified_tick('support') }}</template>
     <main class="flex-grow-1 page-enter">
       {% block content %}{% endblock %}
     </main>
 
     {% include 'user/_site_footer.html' %}
     {% include 'user/_cookie_controls.html' %}
+    <nav class="public-bottom-nav" aria-label="Quick navigation">
+      <a href="/"{% if request.path == '/' %} aria-current="page"{% endif %}>{{ icon('home') }}<span>Home</span></a>
+      <a href="/books"{% if request.path.startswith('/books') %} aria-current="page"{% endif %}>{{ icon('book') }}<span>Explore</span></a>
+      <a href="/learn"{% if request.path.startswith('/learn') %} aria-current="page"{% endif %}>{{ icon('graduation') }}<span>Hubs</span></a>
+      <a href="/feedback"{% if request.path in ('/feedback','/reviews','/leaderboard','/community-guidelines') %} aria-current="page"{% endif %}>{{ icon('users') }}<span>Community</span></a>
+      {% if session.get('user_id') and session.get('user_name') %}
+        <a href="/user/profile/{{ session.get('user_name')|urlencode }}"{% if request.path.startswith('/user/') %} aria-current="page"{% endif %}>{{ icon('user') }}<span>Profile</span></a>
+      {% else %}
+        <a href="/user/login" data-open-auth-modal>{{ icon('user') }}<span>Sign in</span></a>
+      {% endif %}
+    </nav>
 
     <!-- ================== SCRIPTS ================== -->
     <script
@@ -1560,7 +1347,9 @@
       src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"
     ></script>
     <script defer src="https://unpkg.com/aos@2.3.1/dist/aos.js"></script>
-    <script defer src="{{ url_for('static',filename='js/main.js',v='20261106-pdf-qr-1') }}"></script>
+    <script defer src="{{ url_for('static',filename='js/reader-auth-fields.js',v='20261128-reader-auth') }}"></script>
+    <script defer src="{{ url_for('static',filename='js/main.js',v='20261116-reader-auth') }}"></script>
+{% if can_moderate_community and request.endpoint in ('book_detail','reviews_page','user_feedback') %}{% from 'user/_moderation_controls.html' import controls as community_controls %}{% include 'user/_moderation_dialog.html' %}{% endif %}
     {% block scripts %}{% endblock %}
 
     <!-- ================== AUTH MODAL ================== -->

@@ -1,637 +1,98 @@
-{% extends 'admin/admin_base.html' %} {% block content %}
-<div class="container py-5 animate-fade-in">
-  <div class="studio-section-heading"><div><span class="studio-eyebrow">BUILD YOUR COLLECTION</span><h1>Upload a book</h1><p class="text-muted">A new title. A new possibility for your readers.</p></div><a href="{{ url_for('admin.admin_books_list') }}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left" aria-hidden="true"></i>Back to catalogue</a></div>
+{% extends 'admin/admin_base.html' %}
+{% block title %}Smart PDF upload · DocoDive Studio{% endblock %}
+{% block content %}
+{% set values = upload_values|default({}) %}
+<header class="studio-section-heading">
+  <div><span class="studio-eyebrow">Library</span><h1>Upload a book</h1><p>Extract book details from a PDF, review the results and send it for approval.</p></div>
+  <a href="{{ url_for('admin.admin_books_list') }}" class="btn btn-secondary">{{ icon('arrow-left') }} Books</a>
+</header>
 
-  <div class="row justify-content-center studio-upload-layout">
-    <div class="col-md-8 col-lg-7">
-      <div class="card border-0 shadow-lg p-4">
-        <div class="card-body">
-          <form id="uploadForm" method="POST" enctype="multipart/form-data">
-            <input
-              type="hidden"
-              name="_csrf_token"
-              value="{{ session._csrf_token }}"
-            />
+<form id="studio-upload" class="smart-upload" method="post" enctype="multipart/form-data"
+      action="{{ url_for('admin.admin') }}" data-inspect="{{ url_for('admin.inspect_upload') }}">
+  <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+  <input type="hidden" name="submission_id" value="{{ submission_id|default('') }}">
+  <input type="hidden" name="language_override" value="{{ values.get('language_override', '') }}">
+  <div class="smart-banner"><div><strong>Share a book with the community</strong><p>Upload a PDF, check the extracted details, then send the book for approval.</p></div>{{ icon('book') }}</div>
+  <ol class="studio-panel smart-steps" aria-label="Upload stages">
+    <li data-upload-step="1" aria-current="step"><span>1</span> Upload and extract</li>
+    <li data-upload-step="2"><span>2</span> Review details</li>
+    <li data-upload-step="3"><span>3</span> Approval</li>
+  </ol>
+  <p data-upload-message class="studio-inline-note" tabindex="-1" role="status"{% if not upload_error %} hidden{% else %} data-status="danger" autofocus{% endif %}>{{ upload_error or '' }}{% if upload_error %} Choose your files again before retrying.{% endif %}</p>
+  <div class="smart-columns">
+  <section class="studio-panel smart-stage smart-pick" aria-labelledby="upload-file-heading">
+    <div class="smart-stage-heading"><span class="studio-metric-icon">{{ icon('upload') }}</span><div><h2 tabindex="-1" id="upload-file-heading">Upload PDF</h2><p>500 MiB total submission limit, including the cover.</p></div></div>
+    <div class="smart-drop" data-pdf-drop>
+      <label for="studio-pdf"><span class="smart-drop-icon">{{ icon('file') }}</span><strong>Drop your PDF here</strong></label>
+      <input id="studio-pdf" type="file" name="pdf_file" class="form-control" accept=".pdf,application/pdf" required aria-describedby="studio-pdf-detail">
+    </div>
+    <p id="studio-pdf-detail" class="smart-file-row" aria-live="polite">Choose one PDF to get started.</p>
+    <button type="button" class="btn btn-primary smart-mobile-action" data-upload-next hidden>Review details {{ icon('arrow-right') }}</button>
+  </section>
 
+  <aside class="smart-rail" aria-label="Upload guidance">
+    <section class="studio-panel smart-stage smart-analysis" aria-labelledby="upload-analysis-heading">
+      <div><h2 id="upload-analysis-heading">{{ icon('search') }} Automatic analysis</h2><p data-analysis-status role="status">PDFs up to 20 MiB can be inspected before submission. Larger files are analyzed when submitted.</p></div>
+      <dl class="smart-analysis-fields" data-analysis-fields hidden></dl>
+      <button type="button" class="btn btn-secondary" data-analyze-again hidden>{{ icon('refresh') }} Retry analysis</button>
+      <progress data-analysis-progress aria-label="Analyzing PDF" hidden></progress>
+    </section>
+    <section class="studio-panel smart-stage smart-workflow" aria-labelledby="upload-workflow-heading">
+      <h2 id="upload-workflow-heading">{{ icon('check') }} Publication workflow</h2>
+      <ol><li>Upload the PDF and check its details.</li><li>Studio reviews the file and distribution rights.</li><li>Approved books appear in the public library.</li></ol>
+      <a href="{{ url_for('admin.pending_books') }}">Open the approval queue {{ icon('arrow-right') }}</a>
+    </section>
+  </aside>
 
-            <!-- ========== PDF ZONE (SHOW WHEN PDF) ========== -->
-            <div id="pdfZone">
-              <div
-                class="mb-4 p-4 border border-2 border-primary rounded bg-light upload-zone"
-              >
-                <i
-                  class="bi bi-file-earmark-pdf text-danger"
-                  style="font-size: 3rem"
-                ></i>
-                <h5 class="mt-2 fw-bold">Select PDF from your System</h5>
-                <p class="text-muted small mb-2">
-                  Title, category, author & description will be auto-detected.
-                </p>
-                <input
-                  type="file"
-                  name="pdf_file"
-                  id="pdfFileInput"
-                  class="form-control mt-3"
-                  accept=".pdf"
-                />
-              </div>
-
-              <div class="mb-3">
-                <label for="categorySelect" class="form-label fw-semibold">
-                  <i class="bi bi-tag me-1"></i> Category
-                </label>
-                <select class="form-select" id="categorySelect" name="category">
-                  <option value="">Auto-Detect (from PDF)</option>
-                  {% for cat in categories %}
-                  <option value="{{ cat }}">{{ cat }}</option>
-                  {% endfor %}
-                </select>
-                <div class="form-text">
-                  Choose a category or leave it for auto-detection.
-                </div>
-              </div>
-            </div>
-
-
-            <!-- ========== PREMIUM PROGRESS CARD (PDF only) ========== -->
-            <div id="progressCard" class="d-none">
-              <div class="progress-glass-card">
-                <div class="progress-top-icons">
-                  <div class="laptop-icon">
-                    <svg width="60" height="50" viewBox="0 0 60 50" fill="none">
-                      <rect
-                        x="5"
-                        y="5"
-                        width="50"
-                        height="30"
-                        rx="3"
-                        fill="#3B82F6"
-                        stroke="#2563EB"
-                        stroke-width="2"
-                      />
-                      <path d="M10 40 L50 40 L55 48 L5 48 Z" fill="#1E3A8A" />
-                      <circle cx="30" cy="18" r="4" fill="#DBEAFE" />
-                    </svg>
-                    <div class="flying-files">
-                      <span class="pdf-file-icon">📄</span>
-                      <span class="pdf-file-icon delay1">📄</span>
-                      <span class="pdf-file-icon delay2">📄</span>
-                    </div>
-                  </div>
-                  <div class="connection-lines"></div>
-                  <div class="server-icon">
-                    <svg width="60" height="50" viewBox="0 0 60 50" fill="none">
-                      <rect
-                        x="10"
-                        y="5"
-                        width="40"
-                        height="15"
-                        rx="2"
-                        fill="#10B981"
-                        stroke="#059669"
-                        stroke-width="2"
-                      />
-                      <rect
-                        x="15"
-                        y="25"
-                        width="30"
-                        height="5"
-                        rx="1"
-                        fill="#34D399"
-                      />
-                      <rect
-                        x="15"
-                        y="34"
-                        width="20"
-                        height="5"
-                        rx="1"
-                        fill="#34D399"
-                      />
-                      <circle
-                        cx="50"
-                        cy="32"
-                        r="8"
-                        fill="#ECFDF5"
-                        stroke="#10B981"
-                        stroke-width="2"
-                      />
-                      <path
-                        d="M47 32 L49 34 L53 29"
-                        stroke="#10B981"
-                        stroke-width="2"
-                        fill="none"
-                      />
-                    </svg>
-                    <div class="server-pulse"></div>
-                  </div>
-                </div>
-
-                <div class="circular-progress-container">
-                  <svg class="progress-ring" width="120" height="120">
-                    <circle
-                      class="ring-bg"
-                      cx="60"
-                      cy="60"
-                      r="52"
-                      fill="none"
-                      stroke="#e0e7ff"
-                      stroke-width="8"
-                    />
-                    <circle
-                      class="ring-fg"
-                      cx="60"
-                      cy="60"
-                      r="52"
-                      fill="none"
-                      stroke="#4338ca"
-                      stroke-width="8"
-                      stroke-linecap="round"
-                      stroke-dasharray="0 327"
-                      transform="rotate(-90 60 60)"
-                    />
-                  </svg>
-                  <div class="progress-text" id="progressPercent">0%</div>
-                </div>
-
-                <div class="progress-stats">
-                  <div class="stat-item">
-                    <span class="stat-label">File Size</span>
-                    <span id="statSize" class="stat-value">--</span>
-                  </div>
-                  <div class="stat-item">
-                    <span class="stat-label">Speed</span>
-                    <span id="statSpeed" class="stat-value">--</span>
-                  </div>
-                  <div class="stat-item">
-                    <span class="stat-label">ETA</span>
-                    <span id="statETA" class="stat-value">--</span>
-                  </div>
-                </div>
-                <div id="progressStatus" class="progress-status-text">
-                  Uploading PDF...
-                </div>
-              </div>
-            </div>
-
-
-            <div
-              id="statusMessage"
-              class="text-center fw-bold mb-3 d-none"
-            ></div>
-
-            <!-- Disclaimer -->
-            <div class="disclaimer mb-4" id="disclaimerBox">
-              <strong
-                ><i class="bi bi-info-circle-fill me-1"></i> Disclaimer:</strong
-              ><br />
-              <span id="disclaimerContent">
-                • Only <strong>PDF files</strong> are accepted (max 500 MB).<br />
-                • Cover image is optional but recommended (max 5 MB).<br />
-                • Do not upload copyrighted material without permission.<br />
-                • Your upload will be <strong>hidden until approved</strong> by
-                an admin.
-              </span>
-            </div>
-
-            <button
-              type="submit"
-              id="uploadBtn"
-              class="btn btn-primary w-100 fw-bold py-3"
-              style="border-radius: 12px"
-            >
-              <i class="bi bi-rocket-fill me-2"></i>
-              <span id="submitBtnText">Upload File & Publish</span>
-            </button>
-          </form>
+  <section class="studio-panel smart-stage smart-review" aria-labelledby="upload-details-heading">
+    <div class="smart-stage-heading"><span class="studio-metric-icon">{{ icon('book') }}</span><div><h2 tabindex="-1" id="upload-details-heading">Review book details</h2><p>Edit any suggestions before submitting.</p></div></div>
+    <div class="smart-detail-layout">
+      <div class="smart-metadata">
+        <label class="studio-field">Title <input class="form-control" name="title" maxlength="255" value="{{ values.get('title', '') }}" aria-describedby="studio-title-source">
+          <small class="studio-data-note" id="studio-title-source">Detected from the PDF when available.</small></label>
+        <div class="studio-form-grid">
+          <label class="studio-field">Author <input class="form-control" name="author" maxlength="255" value="{{ values.get('author', '') }}" aria-describedby="studio-author-source">
+            <small class="studio-data-note" id="studio-author-source">Optional if the PDF has no reliable author.</small></label>
+          <label class="studio-field">Category <select class="form-select" name="category" aria-describedby="studio-category-source"><option value="">Detect from PDF</option>{% for cat in categories %}<option value="{{ cat }}"{% if values.get('category') == cat %} selected{% endif %}>{{ cat }}</option>{% endfor %}</select>
+            <small class="studio-data-note" id="studio-category-source">Uses the existing catalogue categories.</small></label>
         </div>
+        <label class="studio-field">Language <input class="form-control" name="language" maxlength="80" value="{{ values.get('language', '') }}" aria-describedby="studio-language-help">
+          <small id="studio-language-help" class="studio-data-note">Check the declared language or leave blank if unknown.</small></label>
+        <label class="studio-field">Description <textarea class="form-control" name="description" rows="4" maxlength="20000" placeholder="A short description for readers">{{ values.get('description', '') }}</textarea></label>
       </div>
+      <aside class="smart-book-preview" aria-label="Book card preview">
+        <div class="smart-cover" data-cover-stage><span>{{ icon('book') }}</span><img width="144" height="192" alt="Book cover preview" data-cover-image hidden></div>
+        <div><strong data-preview-title>Book title</strong><p data-preview-author>Author not available</p><span class="studio-status" data-preview-category>Category pending</span></div>
+        <small data-cover-source class="studio-data-note">A cover preview appears after analysis.</small>
+        <label class="studio-field">Custom cover <input type="file" name="cover_image" class="form-control" accept=".jpg,.jpeg,.png,.gif,.webp" aria-describedby="studio-cover-limit"></label>
+        <small id="studio-cover-limit" class="studio-data-note">Optional. JPG, PNG, GIF or WebP, up to 10 MiB.</small>
+        <button type="button" data-remove-cover class="btn btn-secondary" hidden>{{ icon('x') }} Remove custom cover</button>
+      </aside>
     </div>
-    <aside class="studio-panel studio-upload-guide"><span class="studio-eyebrow">BEFORE YOU UPLOAD</span><h2>A useful title starts with a little care.</h2><ol><li><strong>Choose a readable PDF</strong><p>Make sure the file opens correctly and its pages are complete.</p></li><li><strong>Check its category</strong><p>Choose a topic or let metadata detection suggest one.</p></li><li><strong>Review sharing rights</strong><p>Only publish material you have permission to distribute.</p></li></ol><div class="studio-inline-note">The upload form shows progress and the server's publication result. Keep this page open until it finishes.</div></aside>
-  </div>
-</div>
+  </section>
 
-<!-- Toast notification (center-top) -->
-<div
-  aria-live="polite"
-  aria-atomic="true"
-  class="d-flex justify-content-center align-items-center w-100"
-  style="position: fixed; top: 20px; left: 0; z-index: 1100"
->
-  <div
-    id="liveToast"
-    class="toast align-items-center text-white bg-success border-0"
-    role="alert"
-    aria-live="assertive"
-    aria-atomic="true"
-  >
-    <div class="d-flex">
-      <div class="toast-body">
-        <i id="toastIcon" class="bi bi-check-circle-fill me-2"></i>
-        <span id="toastMessage"></span>
-      </div>
-      <button
-        type="button"
-        class="btn-close btn-close-white me-2 m-auto"
-        data-bs-dismiss="toast"
-        aria-label="Close"
-      ></button>
+  <section class="studio-panel smart-stage smart-submit" aria-labelledby="upload-submit-heading">
+    <div class="smart-stage-heading"><span class="studio-metric-icon">{{ icon('check') }}</span><div><h2 id="upload-submit-heading">Submit for review</h2><p>The book stays private until it is approved.</p></div></div>
+    <div class="smart-submit-actions">
+      <label class="studio-check"><input type="checkbox" name="rights_confirmed" value="1" required> I have permission to distribute this PDF.</label>
+      <button type="button" class="btn btn-secondary smart-mobile-action" data-upload-back hidden>{{ icon('arrow-left') }} Back</button>
+      <button type="submit" class="btn btn-primary">Submit for review {{ icon('arrow-right') }}</button>
     </div>
+    <div class="studio-upload-progress" data-upload-progress hidden>
+      <label for="studio-transfer">Upload progress <strong data-upload-percent></strong></label>
+      <progress id="studio-transfer" max="100" value="0"></progress>
+    </div>
+    <a data-upload-result class="btn btn-secondary" hidden>{{ icon('edit') }} Review submitted book</a>
+    <a data-upload-restart class="btn btn-secondary" href="{{ url_for('admin.admin') }}" hidden>Upload another book</a>
+    <noscript><p class="studio-data-note">Metadata is detected on submission when JavaScript is disabled.</p></noscript>
+  </section>
   </div>
-</div>
+</form>
 
-<style>
-  .disclaimer {
-    background: #fff3cd;
-    border-left: 4px solid #ffb703;
-    padding: 12px 16px;
-    border-radius: 10px;
-    font-size: 0.9rem;
-    color: #333;
-  }
-  .upload-zone {
-    transition: all 0.2s ease;
-  }
-  .upload-zone:hover {
-    background: #e9f0ff !important;
-  }
-
-  /* ========== LANGUAGE SELECTOR ========== */
-  .language-selector {
-    position: relative;
-  }
-  .language-dropdown {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    z-index: 100;
-    max-height: 280px;
-    overflow-y: auto;
-    background: #fff;
-    border: 1px solid #e0e7ff;
-    border-radius: 12px;
-    box-shadow: 0 12px 30px rgba(30, 27, 75, 0.15);
-    margin-top: 6px;
-    animation: fadeDown 0.2s ease-out;
-  }
-  .lang-option {
-    padding: 10px 16px;
-    cursor: pointer;
-    font-size: 0.9rem;
-    transition: background 0.15s;
-    border-bottom: 1px solid #f3f4f6;
-  }
-  .lang-option:last-child {
-    border-bottom: none;
-  }
-  .lang-option:hover,
-  .lang-option.selected {
-    background: #eef2ff;
-    color: #4338ca;
-    font-weight: 600;
-  }
-  .lang-option.selected::after {
-    content: "✓";
-    float: right;
-    color: #4338ca;
-    font-weight: bold;
-  }
-
-  /* ========== PREMIUM PROGRESS (unchanged) ========== */
-  .progress-glass-card {
-    background: rgba(255, 255, 255, 0.7);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.3);
-    border-radius: 24px;
-    padding: 25px;
-    text-align: center;
-    box-shadow: 0 25px 50px rgba(0, 0, 0, 0.1);
-    margin: 20px 0;
-  }
-  .progress-top-icons {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 30px;
-    margin-bottom: 20px;
-  }
-  .laptop-icon,
-  .server-icon {
-    position: relative;
-  }
-  .flying-files .pdf-file-icon {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    font-size: 24px;
-    transform: translate(-50%, -50%);
-    animation: flyToServer 1.5s infinite ease-in-out;
-    opacity: 0;
-  }
-  .delay1 {
-    animation-delay: 0.5s;
-  }
-  .delay2 {
-    animation-delay: 1s;
-  }
-  @keyframes flyToServer {
-    0% {
-      left: 50%;
-      top: 50%;
-      opacity: 0;
-      transform: translate(-50%, -50%) rotate(0deg);
-    }
-    30% {
-      opacity: 1;
-    }
-    100% {
-      left: calc(100% + 20px);
-      top: 10%;
-      opacity: 0;
-      transform: translate(0, 0) rotate(20deg);
-    }
-  }
-  .connection-lines {
-    width: 60px;
-    height: 2px;
-    background: linear-gradient(90deg, transparent, #4338ca, transparent);
-    animation: pulseLine 1s infinite;
-  }
-  @keyframes pulseLine {
-    0%,
-    100% {
-      opacity: 0.3;
-      transform: scaleX(0.8);
-    }
-    50% {
-      opacity: 1;
-      transform: scaleX(1.2);
-    }
-  }
-  .server-pulse {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 40px;
-    height: 40px;
-    background: rgba(16, 185, 129, 0.2);
-    border-radius: 50%;
-    animation: serverGlow 0.8s infinite alternate;
-  }
-  @keyframes serverGlow {
-    from {
-      box-shadow: 0 0 10px rgba(16, 185, 129, 0.4);
-      transform: translate(-50%, -50%) scale(0.9);
-    }
-    to {
-      box-shadow: 0 0 25px rgba(16, 185, 129, 0.8);
-      transform: translate(-50%, -50%) scale(1.2);
-    }
-  }
-  .circular-progress-container {
-    position: relative;
-    width: 120px;
-    height: 120px;
-    margin: 0 auto 20px;
-  }
-  .progress-ring .ring-fg {
-    stroke-dasharray: 327;
-    stroke-dashoffset: 327;
-    transition: stroke-dashoffset 0.2s ease;
-  }
-  .progress-text {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    font-size: 24px;
-    font-weight: 800;
-    color: #1e1b4b;
-  }
-  .progress-stats {
-    display: flex;
-    justify-content: space-around;
-    margin-bottom: 10px;
-  }
-  .stat-item {
-    display: flex;
-    flex-direction: column;
-    font-size: 0.85rem;
-  }
-  .stat-label {
-    color: #6b7280;
-  }
-  .stat-value {
-    font-weight: 600;
-    color: #1e1b4b;
-  }
-  .progress-status-text {
-    font-weight: 600;
-    color: #4338ca;
-    min-height: 20px;
-  }
-
-  #progressCard.d-none {
-    pointer-events: none !important;
-  }
-
-  /* ========== RESPONSIVE ========== */
-  @media (max-width: 767.98px) {
-    .d-md-inline-block {
-      display: block !important;
-      width: 100%;
-    }
-    .card-body {
-      padding: 1rem !important;
-    }
-    .progress-top-icons {
-      gap: 15px;
-    }
-    .progress-stats {
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .stat-item {
-      min-width: 80px;
-    }
-  }
-</style>
-
-<script>
-  const MAX_FILE_SIZE = 500 * 1024 * 1024;
-  const MAX_COVER_SIZE = 5 * 1024 * 1024;
-
-  const pdfZone = document.getElementById("pdfZone");
-  const pdfFileInput = document.getElementById("pdfFileInput");
-  const submitBtnText = document.getElementById("submitBtnText");
-  const disclaimerContent = document.getElementById("disclaimerContent");
-
-  // ========== PDF SIZE VALIDATION ==========
-  pdfFileInput.addEventListener("change", function () {
-    const file = this.files[0];
-    if (file && file.size > MAX_FILE_SIZE) {
-      showToast("File too large! Maximum 500 MB allowed.", "danger");
-      this.value = "";
-    }
-  });
-  function escapeHtml(str) {
-    const div = document.createElement("div");
-    div.textContent = str || "";
-    return div.innerHTML;
-  }
-// ========== FORM SUBMISSION ==========
-  const uploadForm = document.getElementById("uploadForm");
-  uploadForm.addEventListener("submit", function (e) {
-    e.preventDefault();
-    handlePdfUpload();
-  });
-
-  // ---------- PDF UPLOAD (existing flow) ----------
-  function handlePdfUpload() {
-    const file = pdfFileInput.files[0];
-    if (!file) {
-      showToast("Please select a PDF file.", "danger");
-      return;
-    }
-    if (file.size > MAX_FILE_SIZE) {
-      showToast("File too large! Maximum 500 MB allowed.", "danger");
-      return;
-    }
-
-    let formData = new FormData(uploadForm);
-    const progressCard = document.getElementById("progressCard");
-    const statusMsg = document.getElementById("statusMessage");
-    const uploadBtn = document.getElementById("uploadBtn");
-    const ringFg = document.querySelector(".ring-fg");
-    const progressPercent = document.getElementById("progressPercent");
-    const statSize = document.getElementById("statSize");
-    const statSpeed = document.getElementById("statSpeed");
-    const statETA = document.getElementById("statETA");
-    const progressStatus = document.getElementById("progressStatus");
-
-    progressCard.classList.remove("d-none");
-    uploadBtn.disabled = true;
-    statusMsg.classList.add("d-none");
-
-    const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
-    statSize.textContent = sizeMB + " MB";
-
-    let startTime = Date.now();
-    let xhr = new XMLHttpRequest();
-    xhr.open("POST", "/admin-studio/upload", true);
-
-    xhr.upload.onprogress = function (e) {
-      if (e.lengthComputable) {
-        let percent = Math.round((e.loaded / e.total) * 100);
-        let offset = 327 - (327 * percent) / 100;
-        ringFg.style.strokeDashoffset = offset;
-        progressPercent.textContent = percent + "%";
-
-        let elapsed = (Date.now() - startTime) / 1000;
-        let speed = elapsed > 0 ? e.loaded / elapsed : 0;
-        statSpeed.textContent = formatSpeed(speed);
-
-        let remaining = e.total - e.loaded;
-        let eta = speed > 0 ? remaining / speed : 0;
-        statETA.textContent = formatTime(eta);
-
-        if (percent < 25)
-          progressStatus.textContent = "Reading PDF metadata...";
-        else if (percent < 50)
-          progressStatus.textContent = "Uploading to cloud...";
-        else if (percent < 75)
-          progressStatus.textContent = "Processing cover image...";
-        else if (percent < 100) progressStatus.textContent = "Finalizing...";
-        else progressStatus.textContent = "Almost done!";
-      }
-    };
-
-    xhr.onload = function () {
-      progressCard.classList.add("d-none");
-      if (xhr.status === 200) {
-        let data = JSON.parse(xhr.responseText);
-        showToast(data.message, "success");
-        if (data.warning) showToast(data.warning, "danger");
-
-        const channel = new BroadcastChannel("docodive_upload");
-        channel.postMessage("refresh");
-        channel.close();
-
-        statusMsg.classList.remove("d-none");
-        statusMsg.innerHTML =
-          "<span class='text-success'>Upload Successful!</span>";
-        uploadForm.reset();
-        removeCover();
-        uploadBtn.disabled = false;
-      } else {
-        let errorMsg = "Upload Failed.";
-        try {
-          let data = JSON.parse(xhr.responseText);
-          errorMsg = data.error || errorMsg;
-        } catch (e) {}
-        showToast(errorMsg, "danger");
-        statusMsg.classList.remove("d-none");
-        statusMsg.innerHTML = `<span class='text-danger'>${escapeHtml(errorMsg)}</span>`;
-        uploadBtn.disabled = false;
-      }
-    };
-
-    xhr.onerror = function () {
-      progressCard.classList.add("d-none");
-      showToast("Network error.", "danger");
-      uploadBtn.disabled = false;
-    };
-
-    xhr.send(formData);
-  }
-  // ========== HELPERS ==========
-  function formatSpeed(bytesPerSec) {
-    if (bytesPerSec > 1024 * 1024)
-      return (bytesPerSec / (1024 * 1024)).toFixed(1) + " MB/s";
-    else if (bytesPerSec > 1024)
-      return (bytesPerSec / 1024).toFixed(1) + " KB/s";
-    else return bytesPerSec.toFixed(0) + " B/s";
-  }
-
-  function formatTime(seconds) {
-    if (seconds < 60) return Math.ceil(seconds) + "s";
-    let mins = Math.floor(seconds / 60);
-    let secs = Math.ceil(seconds % 60);
-    return mins + "m " + secs + "s";
-  }
-
-  function previewCoverImage(input) {
-    // legacy function kept for backward compat with old form
-    return;
-  }
-
-  function removeCover() {
-    const ci = document.getElementById("coverImageInput");
-    const cp = document.getElementById("coverPreview");
-    if (ci) ci.value = "";
-    if (cp) cp.style.display = "none";
-  }
-
-  function showToast(message, type) {
-    const toastEl = document.getElementById("liveToast");
-    const toastMessage = document.getElementById("toastMessage");
-    const toastIcon = document.getElementById("toastIcon");
-
-    toastMessage.textContent = message;
-    if (type === "danger") {
-      toastEl.classList.remove("bg-success");
-      toastEl.classList.add("bg-danger");
-      toastIcon.className = "bi bi-exclamation-triangle-fill me-2";
-    } else {
-      toastEl.classList.remove("bg-danger");
-      toastEl.classList.add("bg-success");
-      toastIcon.className = "bi bi-check-circle-fill me-2";
-    }
-
-    const toast = new bootstrap.Toast(toastEl, { delay: 5000 });
-    toast.show();
-  }
-</script>
+<details class="workspace-insights">
+  <summary>{{ icon('chart') }} Upload activity</summary>
+  {% set workspace_metrics=[('Books added · 30 days',publication.uploads,'upload','blue'),('Awaiting approval',publication.pending,'inbox','gold'),('Approvals · 30 days',publication.approved,'check','teal')] %}{% include 'admin/_metric_strip.html' %}
+  {% set studio_chart_scope='upload' %}{% include 'admin/_page_chart.html' %}
+</details>
 {% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static', filename='js/studio-upload.js',v='20261124-studio-review') }}"></script>{% endblock %}

@@ -1,0 +1,390 @@
+.python-learning {
+  --python-gap: var(--spacing-200);
+  --python-card-radius: var(--radius-2xl);
+}
+
+.python-learning > .container {
+  padding-block: var(--spacing-300) var(--spacing-500);
+}
+
+.python-learning :is(.python-course-hero, .practice-workspace-story) {
+  padding: clamp(24px, 4vw, 48px);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--python-card-radius);
+  background: var(--ui-surface-alt);
+}
+
+.python-course-hero { margin-block-end: var(--spacing-300); }
+.python-course-hero h1 { margin-block: var(--spacing-75) var(--spacing-100); }
+.python-course-description { max-width: 65ch; color: var(--ui-muted); }
+.python-level { color: var(--ui-accent); font-weight: 700; margin: 0; }
+
+.python-course-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-75) var(--spacing-200);
+  list-style: none;
+  padding: 0;
+  margin-block: var(--spacing-200);
+  color: var(--ui-muted);
+}
+
+.python-learning :is(.python-course-facts li, .python-course-facts a, .python-lesson-duration, .python-code-language, .python-copy-button, .python-close-contents, .python-course-hero .btn, .lesson-footer .btn) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-75);
+}
+
+.python-learning :is(.python-course-facts a, .docs-link) { color: var(--ui-accent); text-underline-offset: .2em; }
+.python-learning :is(.python-course-facts a, .docs-link):is(:hover, :focus-visible) { text-decoration: underline; }
+.python-learning .site-icon:not(.nav-num) { width: 1.125rem; height: 1.125rem; flex-shrink: 0; }
+
+.python-contents-header {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-end: var(--spacing-200);
+}
+
+.python-course-progress {
+  display: grid;
+  gap: var(--spacing-75);
+  width: min(100%, 20rem);
+  min-width: 0;
+  font: var(--caption-2);
+  color: var(--ui-muted);
+}
+
+.python-course-progress progress {
+  appearance: none;
+  width: 100%;
+  height: .5rem;
+  border: 0;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: var(--ui-surface-soft);
+  accent-color: var(--ui-accent);
+}
+
+.python-course-progress progress::-webkit-progress-bar { background: var(--ui-surface-soft); }
+.python-course-progress progress::-webkit-progress-value { background: var(--ui-accent); }
+.python-course-progress progress::-moz-progress-bar { background: var(--ui-accent); }
+
+.python-learning .course-layout { display: grid; align-items: start; }
+.python-course-lessons { min-width: 0; }
+.python-course-resources { display: grid; gap: var(--spacing-100); min-width: 0; }
+.python-course-resources > section { padding: var(--spacing-100); border: 1px solid var(--ui-line); border-radius: var(--python-card-radius); background: var(--ui-surface); }
+.python-course-resources .python-course-progress { width: 100%; }
+.python-learning .python-course-resources h2 { display: flex; align-items: center; gap: 6px; margin: 0 0 var(--spacing-50); color: var(--ui-text); font-size: 1rem; font-weight: 700; }
+.python-course-resource-links a { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--ui-accent); font-size: .875rem; text-decoration: none; }
+.python-course-resource-links a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.python-learning .course-nav { position: sticky; top: 96px; }
+.python-learning .course-nav h2 { margin: 0 0 var(--spacing-75); }
+
+.python-learning .course-nav a {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  text-decoration: none;
+}
+
+.python-learning .course-nav .nav-title { overflow-wrap: anywhere; }
+.python-learning .course-nav .nav-duration { font: var(--caption-3); white-space: nowrap; }
+.python-learning .course-nav a[aria-current='location'] {
+  background: var(--ui-surface-soft);
+  color: var(--ui-accent);
+  box-shadow: inset .2rem 0 var(--ui-accent);
+}
+.python-learning .course-nav a:focus-visible { outline-offset: -3px !important; }
+.python-learning .course-nav a.is-complete .nav-num { color: var(--ui-success) !important; }
+.python-learning .python-close-contents { display: none; }
+
+.python-learning .lesson-card {
+  display: grid;
+  gap: var(--python-gap);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.python-learning :is(.lesson-card h2, .lesson-card h3, .lesson-card p) { margin: 0; }
+.python-lesson-header { display: grid; gap: var(--spacing-75); }
+.python-lesson-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--spacing-75);
+  color: var(--ui-muted);
+  font: var(--title-5);
+}
+.python-lesson-meta > span:first-child { color: var(--ui-accent); }
+.python-objectives, .python-learning .python-exercise {
+  padding: var(--python-gap);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--radius-xl);
+  background: var(--ui-surface-soft);
+  display: grid;
+  gap: var(--spacing-100);
+  min-width: 0;
+}
+.python-learning :is(.python-objectives h3, .python-exercise h3, .python-objective-list li) {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-75);
+}
+.python-learning :is(.python-objectives h3, .python-exercise h3) .site-icon { color: var(--ui-accent); margin-top: .12rem; }
+.python-objective-list { display: grid; gap: var(--spacing-75); margin: 0; padding: 0; list-style: none; }
+.python-objective-list .site-icon { color: var(--ui-success); margin-block-start: .2rem; }
+.python-learning .lesson-card .python-explanation { line-height: 1.75; }
+.python-learning .lesson-card .callout {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-100);
+  border-inline-start: .25rem solid;
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-100) var(--python-gap);
+}
+
+.python-learning :is(.python-code, .python-output) { min-width: 0; border-radius: var(--radius-xl); }
+.python-learning :is(.python-code-toolbar, .python-output .terminal-header) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-75);
+  padding: var(--spacing-75) var(--python-gap);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  border-bottom: 1px solid var(--ui-line);
+  font: var(--title-5);
+}
+.python-code-toolbar { justify-content: space-between; }
+.python-learning :is(.python-code, .python-output) pre {
+  padding: var(--spacing-100) var(--python-gap);
+  margin: 0;
+  font: 400 .875rem/1.65 var(--font-mono, Consolas, monospace);
+  white-space: pre;
+  overflow-x: auto;
+}
+.python-learning :is(.python-code, .python-output) pre:focus-visible { outline-offset: -3px !important; }
+.python-learning .python-copy-button {
+  min-height: 44px;
+  min-width: 7.25rem;
+  justify-content: center;
+  padding: var(--spacing-75);
+  font: var(--button-sm);
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--radius-lg);
+}
+.python-learning .python-copy-button:is(:hover, :focus-visible) {
+  color: var(--ui-accent);
+  border-color: var(--ui-accent);
+  background: var(--ui-surface-alt);
+}
+.python-learning .python-copy-button[data-copy-state='copied'] { color: var(--ui-success); border-color: var(--ui-success); }
+.python-learning .python-code .python-copy-status {
+  color: var(--ui-danger);
+  margin: 0;
+  padding: var(--spacing-75) var(--python-gap);
+  font: var(--caption-2);
+}
+.python-learning .python-code:not(:has([data-copy-state='error'])) .python-copy-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.python-learning .exercise-actions { display: grid; gap: var(--spacing-75); }
+.python-learning .exercise-actions details {
+  border: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+  border-radius: var(--radius-lg);
+}
+.python-learning .exercise-actions summary {
+  min-height: 44px;
+  align-content: center;
+  padding: var(--spacing-75) var(--spacing-100);
+  color: var(--ui-text);
+  border-radius: var(--radius-lg);
+  font: var(--title-4);
+  cursor: pointer;
+}
+.python-learning .exercise-actions summary .site-icon { margin-inline: .25rem; vertical-align: text-bottom; }
+.python-learning .exercise-actions summary:is(:hover, :focus-visible),
+.python-learning .exercise-actions details[open] summary { color: var(--ui-accent); background: var(--ui-surface-alt); }
+.python-learning .exercise-actions details > :not(summary) { margin: var(--spacing-100); }
+.python-learning .python-exercise .python-code { margin-block: var(--spacing-100); }
+
+.python-learning .lesson-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-75);
+  border-top: 1px solid var(--ui-line);
+  padding-block-start: var(--spacing-100);
+}
+.python-learning .lesson-footer .mark-complete:disabled { opacity: 1; }
+.python-learning .lesson-card.done { border-color: var(--ui-success); }
+.python-learning .projects-section { scroll-margin-top: 7rem; }
+.python-learning .projects-section .accordion-item { margin-bottom: var(--python-gap); overflow: hidden; }
+.python-learning .projects-section .accordion-button { font-weight: 700; }
+.python-learning .project-badge, .python-learning .concept-chip {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--radius-full);
+  padding: .2rem .6rem;
+  font: var(--caption-3);
+}
+.python-learning .project-guide { border-radius: var(--radius-xl); padding: var(--python-gap); }
+.python-learning .projects-section .python-code, .python-learning .python-practice .python-code { margin-block: var(--python-gap); }
+.python-learning .practice-start-link {
+  padding: var(--spacing-75) var(--spacing-100);
+  border-radius: var(--radius-lg);
+  color: var(--ui-on-primary);
+  background: var(--ui-primary);
+  text-decoration: none;
+  font: var(--button-md);
+}
+.python-learning .practice-start-link:is(:hover, :focus-visible) { background: var(--ui-primary-hover); }
+.python-learning .python-practice :is(.setup-box, .challenge-card, .complete-card, .practice-activity-panel) { border-radius: var(--python-card-radius); }
+.python-learning .python-practice .answer-input::placeholder { color: var(--ui-muted); opacity: 1; }
+.python-learning .python-practice :is(.level-tab, .topic-chip, .mcq-option):not(.active):is(:hover, :focus-visible) {
+  background: var(--ui-surface-soft);
+  color: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+
+@media (min-width: 992px) and (max-width: 1279.98px) {
+  .python-learning .course-layout > .course-nav { grid-column: 1; grid-row: 1 / span 2; }
+  .python-learning .course-layout > .python-course-resources { grid-column: 2; grid-row: 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .python-learning .course-layout > .python-course-lessons { grid-column: 2; grid-row: 2; }
+}
+
+@media (min-width: 1280px) {
+  .learning-page .python-learning .course-layout { grid-template-columns: 225px minmax(0, 1fr) 200px; gap: 16px; }
+  .python-learning .course-layout > .course-nav { grid-column: 1; grid-row: 1; }
+  .python-learning .course-layout > .python-course-resources { grid-column: 3; grid-row: 1; position: sticky; top: 96px; }
+  .python-learning .course-layout > .python-course-lessons { grid-column: 2; grid-row: 1; }
+}
+
+@media (max-width: 991.98px) {
+  .python-contents-header { display: grid; justify-content: stretch; gap: var(--spacing-100); }
+  body[data-public-site] .learning-page .python-learning .course-nav-toggle { margin: 0; }
+  body[data-public-site] .learning-page .python-learning .course-nav {
+    position: static;
+    max-height: none !important;
+    overflow: visible !important;
+    margin-bottom: var(--spacing-100);
+    scrollbar-gutter: auto;
+  }
+  .learning-nav-ready .python-learning .python-close-contents { display: inline-flex; margin-top: var(--spacing-100); }
+  .python-course-resources { grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
+}
+
+@media (max-width: 575.98px) {
+  .python-learning .lesson-footer .btn { flex: 1 1 100%; justify-content: center; }
+}
+
+/* U19 practice and lesson reading states. */
+.python-learning:not(.python-code-ready) .python-copy-button { display: none; }
+.python-lesson-introduction h3 { display: flex; align-items: center; gap: 6px; font-size: 1.05rem; margin: 0 0 5px; }
+.python-lesson-introduction p { margin: 0; }
+.python-learning .python-practice .practice-workspace { gap: 10px; margin-bottom: 12px; }
+.python-learning .python-practice .practice-workspace-story { padding: clamp(12px,2.8vw,24px); }
+.python-learning .python-practice .practice-workspace-story h1 { font-size: clamp(1.5rem,3vw,2.3rem); margin-bottom: 5px; }
+.python-practice .practice-workspace-story .practice-facts { margin-block: 8px; }
+.python-practice .practice-workspace-story .practice-start-link { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.python-learning .python-practice #setupPanel { padding: clamp(12px,2.5vw,22px); }
+.python-practice #setupPanel > .mb-4 { margin-bottom: 12px !important; }
+.python-practice #setupPanel .learning-practice-intro { padding: 0; margin-bottom: 8px; }
+.python-practice #setupPanel .learning-practice-intro h2 { font-size: 1.25rem; }
+.python-practice #setupPanel .setup-label { margin-bottom: 5px; }
+.python-practice :is(#topicChips button, .level-tab, .session-header button) { min-height: 44px; }
+.python-practice #challengeCard :is(h2,#fb) { scroll-margin-block: 145px 90px; }
+.python-practice #challengeCard textarea { font-size: 16px; }
+.practice-setup-error { color: var(--ui-danger); }
+@media (scripting: none) {
+  .python-practice :is(#setupPanel, .practice-start-link) { display: none; }
+  body[data-public-site] .learning-page .python-learning .course-nav-toggle { display: none !important; }
+}
+@media (max-width: 575px) {
+  .python-learning .python-practice .practice-activity-panel { padding: 12px; }
+  .python-learning .python-practice .practice-activity-metrics { margin-block: 8px; }
+  .python-practice .practice-workspace-story > p { margin-bottom: 8px; line-height: 1.5; }
+  .python-practice .practice-workspace-story .practice-start-link { margin-top: 3px; }
+  .python-practice .practice-workspace-story .practice-facts span { font-size: .73rem; }
+  .python-practice #setupPanel .form-select { min-height: 44px; }
+}
+
+/* U20 course workspace and Python track navigation. */
+.learning-page .python-track-tabs {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 5px;
+}
+.learning-page .python-track-tabs a { justify-content: center; min-width: 0; text-align: center; }
+.python-track-tabs .site-icon { width: 17px; height: 17px; flex: none; }
+.python-learning > .python-course, .python-learning > .python-practice { padding-block-start: 12px; }
+.python-learning .python-course-hero {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(100px,18%);
+  align-items: center;
+  gap: 12px;
+  padding: clamp(12px,2vw,22px);
+  margin-bottom: 12px;
+}
+.python-course-intro { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.python-course-intro > div { min-width: 0; }
+.python-course-symbol {
+  display: grid; place-items: center; flex: none;
+  width: 47px; height: 47px; border: 1px solid var(--ui-line); border-radius: 12px; background: var(--ui-surface);
+}
+.python-course-intro .python-course-symbol .site-icon { width: 32px; height: 32px; }
+.python-course-hero .python-course-art { max-width: 100%; max-height: 118px; width: auto; height: auto; object-fit: contain; justify-self: center; }
+.python-course-hero h1 { font-size: clamp(1.5rem,3vw,2.3rem); line-height: 1.15; margin: 4px 0; }
+.python-course-hero .python-course-description { margin: 0; font-size: .9rem; line-height: 1.5; }
+.python-course-hero .python-course-facts { gap: 4px 10px; margin-block: 8px; font-size: .76rem; }
+.python-mobile-resources { display: none; }
+.python-course-resources, .python-course-lessons .lesson-card { scroll-margin-block: 142px 90px; }
+.python-learning .lesson-card { gap: 12px; padding: clamp(12px,2vw,22px); }
+.python-learning .python-course-resource-links .python-rail-practice {
+  padding-inline: 8px;
+  border-radius: 9px;
+  background: var(--ui-primary);
+  color: var(--ui-on-primary);
+}
+.python-learning:not(.python-code-ready) .mark-complete { display: none; }
+@media (min-width: 992px) and (max-width: 1279.98px) {
+  .python-learning .course-layout > .python-course-lessons { grid-row: 1; }
+  .python-learning .course-layout > .python-course-resources { grid-row: 2; }
+}
+@media (max-width: 991.98px) {
+  .python-contents-header { grid-template-columns: minmax(0,1fr) auto; align-items: center; }
+  .learning-page .python-learning .course-nav-toggle {
+    font: var(--button-md);
+    min-height: 48px;
+    padding: var(--spacing-100) var(--spacing-200);
+    border-radius: var(--radius-xl) !important;
+  }
+  .python-mobile-resources {
+    display: inline-flex; align-items: center; gap: 5px; min-height: 44px;
+    color: var(--ui-accent); text-decoration: underline; font-size: .8125rem;
+  }
+  .python-course-resources { margin-top: 12px; }
+}
+@media (max-width: 991.98px) and (scripting: enabled) {
+  .python-course:has(.course-nav-toggle[aria-expanded="false"]) #courseNav { display: none; }
+}
+@media (max-width: 575px) {
+  .learning-page .python-track-tabs a { flex-direction: column; gap: 3px; padding: 5px 2px; font: 600 .65rem/1.2 Poppins,system-ui,sans-serif; }
+  .python-learning .python-course-hero { grid-template-columns: minmax(0,1fr); }
+  .python-learning .python-course-hero h1 { font-size: 1.375rem; }
+  .python-course-hero .python-course-art { display: none; }
+  .python-learning .python-course-hero .btn { min-height: 44px; }
+  .python-course-symbol { width: 39px; height: 39px; }
+  .python-course-intro .python-course-symbol .site-icon { width: 25px; height: 25px; }
+  .python-contents-header { gap: 6px; }
+  .python-mobile-resources { max-width: 9em; line-height: 1.3; }
+}

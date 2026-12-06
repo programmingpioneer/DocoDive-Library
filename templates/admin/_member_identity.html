@@ -1,1 +1,5 @@
-<span class="studio-member-identity"><span class="studio-member-avatar">{% if member.avatar_url %}<img src="{{ member.avatar_url }}" alt="" loading="lazy">{% else %}{{ (member.name|trim or member.username)[:1]|upper }}{% endif %}</span><span><strong>{{ member.name|trim or member.username }}</strong><small>@{{ member.username }}</small></span></span>
+{% from 'user/_official_review_reply.html' import verified_tick %}
+<span class="studio-member-identity">
+  <span class="studio-member-avatar" aria-hidden="true">{% if member.avatar_url %}<img src="{{ member.avatar_url }}" alt="" loading="lazy" width="40" height="40">{% else %}{{ ((member.name or '')|trim or member.username)[:1]|upper }}{% endif %}</span>
+  <span><strong>{{ (member.name or '')|trim or member.username }}{{ verified_tick((directory_badges|default({})).get(member.id|string,{}).badge) }}</strong><small>@{{ member.username }}</small></span>
+</span>

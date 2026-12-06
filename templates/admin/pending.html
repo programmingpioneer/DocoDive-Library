@@ -1,4 +1,103 @@
-{% extends 'admin/admin_base.html' %}{% block content %}
-<div class="studio-section-heading"><div><span class="studio-eyebrow">CONTENT REVIEW QUEUE</span><h1>Book approvals</h1><p class="text-muted">Give every incoming title a thoughtful review before publication.</p></div><a class="btn btn-outline-primary" href="{{ url_for('admin.admin_books_list',status='approved') }}"><i class="bi bi-book" aria-hidden="true"></i>Approved library</a></div>
-<div class="studio-stat-grid approval-summary"><div class="studio-stat"><span>Pending submissions</span><strong>{{ total }}</strong><i class="bi bi-hourglass-split studio-stat-icon" aria-hidden="true"></i><small>Awaiting a review decision</small></div><div class="studio-stat"><span>In this view</span><strong>{{ books|length }}</strong><i class="bi bi-collection studio-stat-icon" aria-hidden="true"></i><small>Up to 9 submissions per page</small></div><div class="studio-stat"><span>Review pages</span><strong>{{ total_pages }}</strong><i class="bi bi-journals studio-stat-icon" aria-hidden="true"></i><small>Page {{ page }} of {{ total_pages }}</small></div></div>
-<div class="studio-review-layout"><div><div class="approval-review-list">{% for book in books %}<article class="approval-card"><div class="approval-cover"><img src="{{ book.image_url or url_for('static',filename='images/docoDive-og.jpg') }}" alt="Cover of {{ book.title }}" loading="lazy" width="160" height="220"></div><div class="approval-copy"><span class="studio-category">{{ book.level or 'Uncategorised' }}</span><h2>{{ book.title }}</h2><p>By {{ book.author or 'Unknown author' }}</p><time class="small text-muted">Submitted {{ book.created_at }} UTC</time><div class="studio-review-metadata"><a href="{{ url_for('admin.edit_book',book_id=book.id) }}"><i class="bi bi-pencil-square" aria-hidden="true"></i>Review metadata</a><span class="studio-status is-warning">Pending decision</span></div><div class="studio-actions"><form class="studio-json" method="post" action="{{ url_for('admin.approve_book',book_id=book.id) }}"><input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}"><button class="btn btn-success"><i class="bi bi-check2" aria-hidden="true"></i>Approve & publish</button></form><form class="studio-json" method="post" action="{{ url_for('admin.reject_book',book_id=book.id) }}" data-confirm="Reject this submission? The uploaded file will be removed."><input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}"><button class="btn btn-outline-danger"><i class="bi bi-x-lg" aria-hidden="true"></i>Reject</button></form></div></div></article>{% else %}<section class="studio-empty studio-lifecycle-empty"><span class="studio-empty-symbol"><i class="bi bi-journal-check" aria-hidden="true"></i></span><h2>You're all caught up</h2><p>New book submissions will appear here for review.</p><a class="btn btn-outline-primary" href="{{ url_for('admin.admin_books_list') }}">Explore your catalogue</a></section>{% endfor %}</div>{% include 'admin/_pagination.html' %}</div><aside class="studio-panel studio-review-guide"><span class="studio-eyebrow">BEFORE YOU PUBLISH</span><h2>A little care goes a long way.</h2><ul><li><i class="bi bi-check2" aria-hidden="true"></i><div><strong>Readable content</strong><p>Check the file opens and its pages are legible.</p></div></li><li><i class="bi bi-check2" aria-hidden="true"></i><div><strong>Useful metadata</strong><p>Confirm the title, author and category are accurate.</p></div></li><li><i class="bi bi-check2" aria-hidden="true"></i><div><strong>Permission to share</strong><p>Review the source and distribution permission before approval.</p></div></li></ul><div class="studio-inline-note">Approving publishes the title. Rejecting removes its uploaded file after the database decision.</div></aside></div>{% endblock %}
+{% extends 'admin/admin_base.html' %}
+{% block title %}{{ 'Review submission' if selected else 'Book approvals' }} · DocoDive Studio{% endblock %}
+{% block content %}
+{% set current = status|default('pending') %}
+{% set labels = statuses|default({'pending':'Pending','approved':'Approved','rejected':'Rejected','other':'Other'}) %}
+{% set totals = counts|default({'pending':total,'approved':0,'rejected':0,'other':0}) %}
+{% if selected %}
+  {% set book = selected %}
+  <header class="studio-section-heading ticket-heading">
+    <div><h1>{{ icon('book') }} Review submission</h1><p>Verify the file, book details and permission to share.</p></div>
+    <a class="btn btn-secondary" href="{{ filter_url(book=none,page=page) }}">{{ icon('arrow-left') }} Back to approvals</a>
+  </header>
+  <div class="studio-workflow-layout studio-approval-layout">
+    <section class="studio-panel">
+      <div class="approval-review-heading">
+        {% if book.image_url %}<img src="{{ book.image_url }}" width="80" height="106" alt="" data-image-kind="book">{% endif %}
+        <div><span class="studio-status{% if book.review_state=='approved' %} studio-status--success{% endif %}">{{ labels[book.review_state] }}</span><h2>{{ book.title }}</h2><p>{{ book.author or 'Unknown author' }}</p></div>
+      </div>
+      <dl class="studio-detail-list">
+        <div><dt>Category</dt><dd>{{ book.level or 'Uncategorised' }}</dd></div>
+        <div><dt>Language</dt><dd>{{ book.language or 'Unrecorded' }}</dd></div>
+        <div><dt>Submitted (UTC)</dt><dd>{{ book.created_at or 'Unrecorded' }}</dd></div>
+      </dl>
+      {% if book.description %}<details class="studio-metadata"><summary>Book description</summary><p class="workflow-prose">{{ book.description }}</p></details>{% endif %}
+      {% if book.pdf_metadata %}
+      <details class="studio-metadata">
+        <summary>Publication details for review</summary>
+        <dl class="studio-detail-list">
+          {% for key,label in [('publisher','Publisher'),('isbn','ISBN'),('original_published_date','Original publication'),('edition_published_date','Edition publication'),('subject','Subject')] %}
+          <div><dt>{{ label }}</dt><dd>{{ book.pdf_metadata.get(key) or 'Not recorded' }}</dd></div>
+          {% endfor %}
+        </dl>
+      </details>
+      {% endif %}
+      {% if history %}
+      <section aria-labelledby="book-decision-history"><h3 id="book-decision-history">Recorded decision</h3>
+        <ol class="workflow-history">{% for action,actor,note,stamp in history %}
+        <li><strong>{{ 'Approved' if action=='book_approved' else 'Rejected' }}</strong><small>{{ stamp }} UTC · Staff #{{ actor }}</small>{% if note %}<p class="workflow-prose">{{ note }}</p>{% endif %}</li>
+        {% endfor %}</ol>
+      </section>
+      {% elif book.review_state in ('approved','rejected') %}<p class="studio-data-note">No decision details were recorded for this submission.</p>{% endif %}
+    </section>
+    {% if book.review_state == 'pending' %}
+    <section class="studio-panel">
+      <h2>{{ icon('shield') }} Review and decide</h2>
+      <p>Check that the PDF opens and is readable. Confirm the metadata and permission to distribute it.</p>
+      <div class="studio-actions">
+        <a class="btn btn-secondary" target="_blank" rel="noopener" href="{{ url_for('admin.preview_pending_pdf',book_id=book.id) }}">{{ icon('eye') }} Open PDF <span class="visually-hidden">(new tab)</span></a>
+        <a class="btn btn-secondary" href="{{ url_for('admin.edit_book',book_id=book.id) }}">{{ icon('edit') }} Edit metadata</a>
+      </div>
+      <form class="studio-json approval-decision-form" method="post" action="{{ url_for('admin.approve_book',book_id=book.id) }}" data-confirm="Publish this submission to the public library?">
+        <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+        <p class="approval-form-error" data-studio-form-error role="alert" tabindex="-1" hidden></p>
+        <button type="submit" class="btn btn-primary">{{ icon('check') }} Approve &amp; publish</button>
+      </form>
+      <details class="studio-metadata"><summary>{{ icon('x') }} Reject submission</summary>
+        <form class="studio-json team-form" method="post" action="{{ url_for('admin.reject_book',book_id=book.id) }}" data-confirm="Reject this submission and notify the uploader if available?">
+          <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+          <label for="approval-reason">Rejection reason</label>
+          <textarea class="form-control" id="approval-reason" name="reason" maxlength="1000" rows="3" required aria-describedby="rejection-help"></textarea>
+          <p id="rejection-help" class="studio-data-note">The reason is recorded and shared with the uploader when their account is available.</p>
+          <p class="approval-form-error" data-studio-form-error role="alert" tabindex="-1" hidden></p>
+          <button type="submit" class="btn btn-danger">{{ icon('x') }} Confirm rejection</button>
+        </form>
+      </details>
+    </section>
+    {% endif %}
+  </div>
+{% else %}
+<header class="studio-section-heading ticket-heading"><div><h1>{{ icon('inbox') }} Book approvals</h1><p>Review submissions before publishing them to the library.</p></div><a class="btn btn-secondary" href="{{ url_for('admin.admin') }}">{{ icon('upload') }} Upload book</a></header>
+{% set workspace_metrics=[('Pending review',totals.get('pending',0),'inbox','gold'),('Approved',totals.get('approved',0),'check','teal'),('Rejected',totals.get('rejected',0),'x','purple'),('Total books',totals.values()|sum,'book','blue')] %}
+{% include 'admin/_metric_strip.html' %}
+<section class="studio-panel" aria-labelledby="approval-queue-heading">
+  <h2 id="approval-queue-heading">{{ icon('message') }} Review queue</h2>
+  <nav class="ticket-status-nav" aria-label="Book status">
+    {% for key,label in dict(all='All books',**labels).items() %}<a class="btn btn-secondary" href="{{ filter_url(status=key,book=none) }}"{% if key==current %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+  </nav>
+  <form class="studio-toolbar" method="get">
+    <input type="hidden" name="status" value="{{ current }}">
+    <div><label for="approval-search">Title or author</label><input id="approval-search" class="form-control" name="q" type="search" maxlength="100" value="{{ q|default('') }}"></div>
+    <div><label for="approval-category">Category</label><select id="approval-category" class="form-select" name="category"><option value="">All categories</option>{% for id,name in categories|default([]) %}<option value="{{ id }}"{% if category==id|string %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+    <button type="submit" class="btn btn-secondary">{{ icon('filter') }} Apply filters</button>
+  </form>
+  <ul class="workflow-records approval-queue-list">
+    {% for book in books %}
+    {% set state = book.review_state|default('pending') %}
+    <li>
+      <div class="approval-review-heading">
+        {% if book.image_url %}<img src="{{ book.image_url }}" loading="lazy" width="48" height="64" alt="" data-image-kind="book">{% endif %}
+        <div><a href="{{ filter_url(book=book.id,page=page) }}">{{ book.title }}</a><small>{{ book.author or 'Unknown author' }} · {{ book.level or 'Uncategorised' }}</small><small>{{ book.created_at or 'Unrecorded' }}{% if book.created_at %} UTC{% endif %}</small></div>
+      </div>
+      <div class="studio-actions"><span class="studio-status{% if state=='approved' %} studio-status--success{% elif state=='rejected' %} studio-status--danger{% endif %}">{{ labels[state] }}</span><a class="btn btn-secondary" href="{{ filter_url(book=book.id,page=page) }}" aria-label="{{ 'Review' if state=='pending' else 'View' }} {{ book.title }}">{{ 'Review' if state=='pending' else 'View' }}</a></div>
+    </li>
+    {% else %}<li><div><strong>{{ 'No books awaiting approval' if current=='pending' and not q and not category else 'No books match this view' }}</strong><small>{{ 'New submissions will appear here for review.' if current=='pending' and not q and not category else 'Change the status or filters to see other books.' }}</small></div></li>{% endfor %}
+  </ul>
+  {% include 'admin/_pagination.html' %}
+</section>
+<details class="workspace-insights">
+  <summary>{{ icon('chart') }} Approval activity</summary>
+  {% set studio_chart_scope='approvals' %}{% include 'admin/_page_chart.html' %}
+</details>
+{% endif %}
+{% endblock %}

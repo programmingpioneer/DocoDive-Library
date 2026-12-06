@@ -1,4 +1,6 @@
 {% extends 'user/_lesson_base.html' %}
-{% block title %}{{ category }} Practice & Guided Activities | DocoDive{% endblock %}
-{% block meta_description %}Build your {{ category|lower }} skills with a guided practice checklist, clear self-checks and progress saved on your device.{% endblock %}
-{% block lesson_content %}{% include 'user/_practice_guided.html' %}{% endblock %}
+{% block title %}{{ category }} Practice: 60 Topic Exercises & Quizzes | DocoDive{% endblock %}
+{% block meta_description %}Practice all 60 {{ category|lower }} topics from the Beginner, Intermediate and Advanced guides. Filter by level or topic, check explained answers and track your practice on this device.{% endblock %}
+{% block extra_css %}{{ super() }}<link rel="stylesheet" href="{{ url_for('static',filename='css/learning-tracks.css',v='20261112-2') }}"><link rel="stylesheet" href="{{ url_for('static',filename='css/topic-practice.css',v='20261112-1') }}">{% endblock %}
+{% block lesson_content %}<section class="container py-5">{% include 'user/_practice_overview.html' %}{% with quiz_items=track.practice_items %}{% include 'user/_topic_practice_engine.html' %}{% endwith %}</section>{% endblock %}
+{% block scripts %}{{ super() }}<script defer src="{{ url_for('static',filename='js/topic-practice.js',v='20261112-1') }}"></script>{% endblock %}

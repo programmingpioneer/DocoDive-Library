@@ -25,6 +25,7 @@ class Element {
 function fixture(reduced=false,createModal=false){
   const body=new Element(),modal=new Element(),controls=new Element(),up=new Element('button'),down=new Element('button');
   controls.hidden=true;modal.shown=false;up.disabled=true;down.disabled=true;
+  Object.defineProperty(controls,'offsetHeight',{get:()=>controls.hidden?0:52});
   const requests=[],events={},observers=[],windowEvents={};
   controls.querySelector=selector=>selector==='[data-preview-scroll="up"]'?up:down;
   modal.querySelector=selector=>selector==='.modal-body'?body:selector==='.shared-preview-scroll-controls'?controls:selector==='[data-preview-scroll="up"]'?up:selector==='[data-preview-scroll="down"]'?down:null;
@@ -52,11 +53,13 @@ async function arrowsOnlyScrollPreview(){
   assert.equal(f.controls.hidden,false);assert.equal(f.up.disabled,true);assert.equal(f.down.disabled,false);
   f.down.dispatch('click');assert.ok(f.body.scrollTop>0);assert.equal(f.body.lastScroll.behavior,'smooth');
   assert.equal(f.up.disabled,false);
-  f.body.scrollTop=990;f.body.dispatch('scroll');f.down.dispatch('click');
+  f.body.scrollTop=990;f.body.dispatch('scroll');f.document.activeElement=f.down;f.down.dispatch('click');
   assert.equal(f.body.scrollTop,1000,'The downward step is clamped to the last content');assert.equal(f.down.disabled,true);
+  assert.equal(f.body.focused,true,'Keyboard focus stays in the modal after reaching the end');
   f.body.scrollTop=10;f.body.dispatch('scroll');f.up.dispatch('click');
   assert.equal(f.body.scrollTop,0);assert.equal(f.up.disabled,true);
-  f.body.scrollHeight=400;f.windowEvents.resize();assert.equal(f.controls.hidden,true);
+  f.body.scrollHeight=440;f.windowEvents.resize();
+  assert.equal(f.controls.hidden,true,'The controls clear their space when the content can fit without them');
   assert.equal(f.up.disabled,true);assert.equal(f.down.disabled,true);
 }
 async function reducedMotionAndFreshOpen(){
@@ -65,39 +68,23 @@ async function reducedMotionAndFreshOpen(){
   await f.open(13);assert.equal(f.body.scrollTop,0,'Each book starts at its title');
   assert.equal(f.up.disabled,true);
 }
-async function draftsSurviveReopen(){
-  const f=fixture();await f.open(12);
-  f.find('shared-preview-comment').value='Keep this review while checking another book';
-  f.find('shared-preview-comment').dispatch('input');f.find('shared-preview-rating').value='3';f.find('shared-preview-rating').dispatch('change');
-  f.instance.hide();await f.open(99);assert.equal(f.find('shared-preview-comment').value,'');
-  await f.open(12);assert.equal(f.find('shared-preview-comment').value,'Keep this review while checking another book');
-  assert.equal(f.find('shared-preview-rating').value,'3');
-}
 async function closeReturnsFocusToTrigger(){
   const f=fixture(),trigger=new Element('button');trigger.isConnected=true;
   const request=f.window.openBookModal(12,trigger);f.requests[0].resolve({ok:true,json:async()=>({title:'Sample book',is_logged_in:false})});await request;
   f.instance.hide();assert.equal(trigger.focused,true,'Closing the modal restores keyboard focus to its trigger');
 }
-async function submissionKeepsLaterEdits(){
-  const f=fixture();await f.open(12);const comment=f.find('shared-preview-comment');
-  comment.value='Review being submitted';comment.dispatch('input');
-  const pending=f.find('shared-preview-review-form').onsubmit({preventDefault(){}});
-  comment.value='A later edit while submitting';comment.dispatch('input');
-  f.requests[1].resolve({ok:true,json:async()=>({success:true})});await pending;
-  assert.equal(comment.value,'A later edit while submitting','An accepted review cannot erase text typed after submission');
-  await f.open(12);assert.equal(f.find('shared-preview-comment').value,'A later edit while submitting');
-}
-async function reviewFormPrecedesExistingReviews(){
-  const f=fixture(),pending=f.window.openBookModal(12);
-  f.requests[0].resolve({ok:true,json:async()=>({id:12,title:'Sample book',is_logged_in:true,
-    reviews:[{username:'Existing Reader',rating:4,comment:'A useful book'}]})});await pending;
-  const section=f.find('shared-preview-reviews'),form=f.find('shared-preview-review-form'),card=f.find('shared-preview-review-card');
-  const descendants=node=>[node,...node.children.flatMap(descendants)],nodes=descendants(section);
-  assert.ok(nodes.indexOf(form)<nodes.indexOf(card),'The review entry form appears before existing reviews');
-  assert.ok(card.textContent.includes('Existing Reader'),'Existing reader feedback remains available below the form');
+async function previewsLinkToTheirOwnReviews(){
+  const f=fixture();
+  await f.open(12);
+  assert.ok(f.body.textContent.includes('Read or write a review'));
+  const link=()=>f.find('shared-preview-notice').children.at(-1);
+  assert.equal(link().href,'/book/12/12#reviews');
+  assert.equal(f.find('shared-preview-review-form'),undefined);
+  await f.open(99);
+  assert.equal(link().href,'/book/99/99#reviews');
 }
 async function createdModalMarkup(){const f=fixture(false,true);await f.open();console.log(JSON.stringify({markup:f.modal.innerHTML}));}
-(async()=>{await ({arrowsOnlyScrollPreview,reducedMotionAndFreshOpen,draftsSurviveReopen,closeReturnsFocusToTrigger,submissionKeepsLaterEdits,reviewFormPrecedesExistingReviews,createdModalMarkup})[process.argv[2]]();console.log(process.argv[2]+' passed');})().catch(error=>{console.error(error);process.exitCode=1});
+(async()=>{await ({arrowsOnlyScrollPreview,reducedMotionAndFreshOpen,closeReturnsFocusToTrigger,previewsLinkToTheirOwnReviews,createdModalMarkup})[process.argv[2]]();console.log(process.argv[2]+' passed');})().catch(error=>{console.error(error);process.exitCode=1});
 """
 
 
@@ -132,21 +119,20 @@ class ModalMarkup(HTMLParser):
 
 
 class SharedPreviewNavigationTests(unittest.TestCase):
-    def test_scroll_pair_overlays_the_full_width_content(self):
+    def test_scroll_pair_shares_the_modal_without_using_the_header(self):
         result = subprocess.run([shutil.which('node'), '-e', CHECK,
                                  str(ROOT / 'static/js/user.js'), 'createdModalMarkup'],
                                 capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         markup = ModalMarkup(json.loads(result.stdout.splitlines()[0])['markup'])
         self.assertFalse(markup.controls_in_header, 'Scroll arrows no longer occupy the header')
-        self.assertTrue(markup.controls_in_content, 'Scroll arrows overlay the modal rather than reserve a column')
+        self.assertTrue(markup.controls_in_content, 'Scroll arrows have their own row within the modal')
         self.assertTrue(markup.body_in_content, 'Book content fills the modal without a side column')
         self.assertEqual(markup.controls, ['up', 'down'])
 
-    def test_scroll_boundaries_motion_and_draft_retention(self):
+    def test_scroll_boundaries_motion_and_review_handoff(self):
         for scenario in ('arrowsOnlyScrollPreview', 'reducedMotionAndFreshOpen',
-                         'draftsSurviveReopen', 'closeReturnsFocusToTrigger', 'submissionKeepsLaterEdits',
-                         'reviewFormPrecedesExistingReviews'):
+                         'closeReturnsFocusToTrigger', 'previewsLinkToTheirOwnReviews'):
             with self.subTest(scenario=scenario):
                 result = subprocess.run([shutil.which('node'), '-e', CHECK,
                                          str(ROOT / 'static/js/user.js'), scenario],

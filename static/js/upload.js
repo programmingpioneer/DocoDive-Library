@@ -8,8 +8,11 @@
   const button=byId('uploadBtn'),buttonLabel=byId('uploadBtnLabel');
   const status=byId('statusMessage'),progress=byId('progressCard'),track=byId('uploadProgress');
   const history=byId('pending-uploads-list'),listStatus=byId('uploadsListStatus'),refresh=byId('refreshUploadsBtn');
+  const pagination=byId('uploadsPagination'),previous=byId('uploadsPreviousBtn'),next=byId('uploadsNextBtn');
+  const historyFilters=[...(byId('uploadHistoryFilters')?.querySelectorAll('[data-upload-history-status]') || [])];
   const MAX_TOTAL=500*1024*1024,MAX_COVER=10*1024*1024;
-  let busy=false,coverUrl=null,listGeneration=0,listAbort=null,hasHistory=false;
+  let busy=false,coverUrl=null,listGeneration=0,listAbort=null,hasHistory=false,currentPage=1,totalPages=1,historyTotal=0;
+  let historyFilter='all';
   const bytes=value=>{
     if(!Number.isFinite(value)||value<0) return '—';
     if(value>=1024*1024) return (value/(1024*1024)).toFixed(1)+' MB';
@@ -78,11 +81,15 @@
   }
   function finish(message,success=false){
     progress.hidden=true;setBusy(false);
-    if(success){form.reset();clearCover();showPdf();loadUploads();}
+    if(success){form.reset();clearCover();showPdf();loadUploads(1,undefined,'all');}
     report(message,success?'success':'error');
   }
   function emptyHistory(){
-    const box=element('div','upload-history-empty'),symbol=element('span');icon(symbol,'uploadEmptyIcon');box.append(symbol,element('strong','','Your first submission starts here'),element('p','','You have no uploads yet. Share a PDF using the form above.'));history.replaceChildren(box);
+    const box=element('div','upload-history-empty'),symbol=element('span');icon(symbol,'uploadEmptyIcon');
+    const all=historyFilter==='all';
+    box.append(symbol,element('strong','',all?'Your first submission starts here':'No uploads match this status'),
+      element('p','',all?'You have no uploads yet. Share a PDF using the form above.':'Choose another status to see more submissions.'));
+    history.replaceChildren(box);
   }
   function historyRow(book){
     const row=element('article','upload-history-row'),visual=element('span','upload-history-visual');icon(visual,'uploadRowIcon');
@@ -97,26 +104,46 @@
     const state=Object.prototype.hasOwnProperty.call(statuses,book.status)?statuses[book.status]:['Status unavailable',''];
     const badge=element('span','upload-history-badge '+state[1],state[0]);row.append(visual,body,badge);return row;
   }
-  async function loadUploads(){
+  function historyControls(loading=false){
+    refresh.disabled=loading;previous.disabled=loading||currentPage<=1;next.disabled=loading||currentPage>=totalPages;
+    history.setAttribute('aria-busy',String(loading));pagination.hidden=!hasHistory||historyTotal===0;
+  }
+  async function loadUploads(requestedPage=currentPage, trigger, requestedFilter=historyFilter){
     const generation=++listGeneration;
+    const stop=window.DocoDiveBusy?.start(trigger);
     if(listAbort)listAbort.abort();listAbort=typeof AbortController==='function'?new AbortController():null;
-    refresh.disabled=true;
+    historyControls(true);listStatus.setAttribute('role','status');listStatus.textContent='Loading your uploads…';listStatus.hidden=false;
     try{
-      const response=await fetch('/api/user/uploads',{headers:{'X-Requested-With':'XMLHttpRequest'},...(listAbort?{signal:listAbort.signal}:{})});
+      const query='?page='+requestedPage+(requestedFilter==='all'?'':'&status='+encodeURIComponent(requestedFilter));
+      const response=await fetch('/api/user/uploads'+query,{headers:{'X-Requested-With':'XMLHttpRequest'},...(listAbort?{signal:listAbort.signal}:{})});
       if(generation!==listGeneration)return;
-      if(response.status===401||response.redirected){hasHistory=false;history.replaceChildren();byId('uploadsCount').textContent='';throw new Error('Please sign in again to view your uploads.');}
+      if(response.status===401||response.redirected){hasHistory=false;history.replaceChildren();byId('uploadsCount').textContent='';byId('uploadsRange').textContent='';throw new Error('Please sign in again to view your uploads.');}
       if(!response.ok)throw new Error('Could not refresh your uploads. Please try Refresh again.');
       const data=await response.json();
       if(generation!==listGeneration)return;
-      if(!Array.isArray(data)||data.some(book=>!book||typeof book!=='object'||Array.isArray(book)))throw new Error('Could not refresh your uploads. Please try Refresh again.');
-      if(data.length)history.replaceChildren(...data.map(historyRow));else emptyHistory();
-      byId('uploadsCount').textContent='('+data.length+')';listStatus.hidden=true;hasHistory=true;
+      if(!data||!Array.isArray(data.uploads)||data.uploads.length>5||data.uploads.some(book=>!book||typeof book!=='object'||Array.isArray(book))||
+        !Number.isInteger(data.total)||data.total<0||data.per_page!==5||!Number.isInteger(data.page)||data.page<1||
+        !Number.isInteger(data.pages)||data.pages!==Math.max(1,Math.ceil(data.total/5))||data.page>data.pages||
+        data.uploads.length!==Math.min(5,Math.max(0,data.total-(data.page-1)*5)))throw new Error('Could not refresh your uploads. Please try Refresh again.');
+      historyFilter=requestedFilter;
+      historyFilters.forEach(filter=>{
+        const value=filter.dataset.uploadHistoryStatus;
+        filter.setAttribute('aria-pressed',String(value===historyFilter));
+        const count=data.counts?.[value];
+        filter.querySelector('[data-upload-history-count]').textContent=Number.isSafeInteger(count)&&count>=0?String(count):'';
+      });
+      if(data.uploads.length)history.replaceChildren(...data.uploads.map(historyRow));else emptyHistory();
+      currentPage=data.page;totalPages=data.pages;historyTotal=data.total;hasHistory=true;
+      byId('uploadsCount').textContent='('+historyTotal+')';
+      byId('uploadsPageInfo').textContent='Page '+currentPage+' of '+totalPages;byId('uploadsPageInfo').setAttribute('aria-current','page');
+      byId('uploadsRange').textContent=historyTotal?'Showing '+((currentPage-1)*5+1)+'–'+Math.min(currentPage*5,historyTotal)+' of '+historyTotal+' uploads':'';
+      listStatus.hidden=true;
     }catch(error){
       if(generation!==listGeneration||error.name==='AbortError')return;
       listStatus.textContent=error.message?.startsWith('Please sign in')||error.message?.startsWith('Could not refresh')?error.message:'Could not refresh your uploads. Check your connection and try again.';
       listStatus.hidden=false;listStatus.setAttribute('role','alert');
       if(!hasHistory)history.replaceChildren();
-    }finally{if(generation===listGeneration)refresh.disabled=false;}
+    }finally{stop?.();if(generation===listGeneration)historyControls();}
   }
 
   page.classList.add('is-enhanced');byId('uploadSummary').hidden=false;
@@ -127,7 +154,13 @@
   byId('removeCoverBtn').addEventListener('click',()=>{if(!busy){clearCover();byId('chooseCoverBtn').focus();}});
   byId('coverThumb').addEventListener('error',()=>{if(coverUrl){clearCover();report('That image could not be opened. Choose another cover, or leave it empty.');}});
   pdf.addEventListener('change',changePdf);cover.addEventListener('change',changeCover);category.addEventListener('change',updateSummary);
-  refresh.addEventListener('click',()=>loadUploads());
+  refresh.addEventListener('click',()=>loadUploads(currentPage,refresh));
+  historyFilters.forEach(filter=>filter.addEventListener('click',()=>{
+    const value=filter.dataset.uploadHistoryStatus;
+    if(value!==historyFilter)loadUploads(1,filter,value);
+  }));
+  previous.addEventListener('click',()=>{if(!previous.disabled)loadUploads(currentPage-1,previous);});
+  next.addEventListener('click',()=>{if(!next.disabled)loadUploads(currentPage+1,next);});
   const drop=byId('uploadDropzone');
   drop.addEventListener('dragover',event=>{event.preventDefault();if(!busy)drop.classList.add('is-dragover');});
   drop.addEventListener('dragleave',()=>drop.classList.remove('is-dragover'));

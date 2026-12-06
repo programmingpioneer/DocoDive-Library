@@ -1,0 +1,90 @@
+{% from 'user/python/_code.html' import code_block %}
+{% from 'user/_icons.html' import icon %}
+
+<article id="lesson-{{ lesson.id }}" class="lesson-step lesson-card lesson-complete" data-lesson="{{ lesson.id }}" tabindex="-1" aria-labelledby="lesson-title-{{ lesson.id }}">
+  <header class="python-lesson-header">
+    <div class="python-lesson-meta">
+      <span>{{ level }} · Lesson {{ '%02d'|format(lesson.id) }}</span>
+      {% if lesson.duration %}<span class="python-lesson-duration">{{ icon('clock') }} {{ lesson.duration }}</span>{% endif %}
+    </div>
+    <h2 id="lesson-title-{{ lesson.id }}">{{ lesson.title }}</h2>
+  </header>
+
+  {% if lesson.objectives %}
+  <section class="python-objectives">
+    <h3>{{ icon('book') }} What you'll learn</h3>
+    <ul class="python-objective-list">
+      {% for objective in lesson.objectives %}
+      <li>{{ icon('check-circle') }} <span>{{ objective }}</span></li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <section class="python-lesson-introduction">
+    <h3>{{ icon('book') }} Introduction</h3>
+    <p class="python-explanation">{{ lesson.explanation }}</p>
+  </section>
+  {% if lesson.code %}{{ code_block(lesson.code, 'Python · ' ~ lesson.code_label if lesson.code_label else 'Python') }}{% endif %}
+
+  {% if lesson.output %}
+  <div class="terminal python-output">
+    <div class="terminal-header">{{ icon('terminal') }} Output</div>
+    <pre tabindex="0" aria-label="Python output">{{ lesson.output }}</pre>
+  </div>
+  {% endif %}
+
+  {% if lesson.callout_text %}
+  <aside class="callout callout-{{ lesson.callout_type }}">
+    {{ icon('lightbulb') }}
+    <div>
+      {% if lesson.callout_type == 'tip' %}<strong>Tip</strong>
+      {% elif lesson.callout_type == 'warning' %}<strong>Common Mistake</strong>
+      {% elif lesson.callout_type == 'best' %}<strong>Best Practice</strong>
+      {% else %}<strong>Important</strong>{% endif %}
+      <p>{{ lesson.callout_text }}</p>
+    </div>
+  </aside>
+  {% endif %}
+
+  {% if lesson.docs_url %}
+  <a href="{{ lesson.docs_url }}" target="_blank" rel="noopener" class="docs-link">
+    {{ icon('link') }} {{ lesson.docs_label }} — Official Documentation
+  </a>
+  {% endif %}
+
+  {% if lesson.exercise_prompt %}
+  <section class="exercise-box python-exercise">
+    <h3>{{ icon('edit') }} {{ lesson.exercise_title or 'Try it yourself' }}</h3>
+    <p>{{ lesson.exercise_prompt }}</p>
+    {% if lesson.exercise_outcome %}<p><strong>Expected outcome</strong> {{ lesson.exercise_outcome }}</p>{% endif %}
+    {% if lesson.exercise_starter_code %}{{ code_block(lesson.exercise_starter_code, 'Python · Starter code') }}{% endif %}
+    <div class="exercise-actions">
+      {% if lesson.exercise_hint %}
+      <details>
+        <summary>{{ icon('lightbulb') }} Hint</summary>
+        <p>{{ lesson.exercise_hint }}</p>
+      </details>
+      {% endif %}
+      {% if lesson.exercise_solution %}
+      <details>
+        <summary>{{ icon('code') }} Solution</summary>
+        {{ code_block(lesson.exercise_solution, 'Python · Solution') }}
+      </details>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  <footer class="lesson-footer">
+    {% if previous %}
+    <a href="#lesson-{{ previous.id }}" class="btn btn-outline-secondary">{{ icon('arrow-left') }} Previous lesson</a>
+    {% endif %}
+    <button type="button" class="btn btn-outline-success mark-complete" data-mark-lesson>
+      {{ icon('check-circle') }} <span>Mark complete</span>
+    </button>
+    {% if following %}
+    <a href="#lesson-{{ following.id }}" class="btn btn-primary">Next lesson {{ icon('arrow-right') }}</a>
+    {% endif %}
+  </footer>
+</article>

@@ -93,23 +93,29 @@
     var iconBg = "toast-modal-" + (kind === "danger" ? "danger" : kind === "warning" ? "warning" : "default");
 
     return new Promise(function (resolve) {
+      var trigger = document.activeElement;
+      var labelId = "toast-dialog-" + (++SEQ);
       var bd = document.createElement("div");
       bd.className = "toast-modal-backdrop";
       var md = document.createElement("div");
       md.className = "toast-modal";
       md.setAttribute("role", "dialog");
       md.setAttribute("aria-modal", "true");
+      md.setAttribute("aria-labelledby", labelId + "-title");
+      md.setAttribute("aria-describedby", labelId + "-message");
       md.innerHTML =
         '<div class="toast-modal-icon ' + iconBg + '"><i class="bi ' + iconCls + '"></i></div>' +
-        '<div class="toast-modal-title">' + esc(title) + '</div>' +
-        '<div class="toast-modal-msg">' + esc(message) + '</div>' +
+        '<div class="toast-modal-title" id="' + labelId + '-title">' + esc(title) + '</div>' +
+        '<div class="toast-modal-msg" id="' + labelId + '-message">' + esc(message) + '</div>' +
         '<div class="toast-modal-actions">' +
           '<button type="button" class="toast-modal-cancel">' + esc(xText) + '</button>' +
           '<button type="button" class="toast-modal-confirm toast-modal-confirm-' + kind + '">' + esc(cText) + '</button>' +
         '</div>';
       bd.appendChild(md);
       document.body.appendChild(bd);
-      setTimeout(function () { var b = md.querySelector(".toast-modal-confirm"); if (b) b.focus(); }, 40);
+      var cancel = md.querySelector(".toast-modal-cancel");
+      var confirm = md.querySelector(".toast-modal-confirm");
+      (kind === "danger" ? cancel : confirm).focus();
       requestAnimationFrame(function () { bd.classList.add("toast-modal-in"); });
 
       var done = false;
@@ -119,15 +125,20 @@
         document.removeEventListener("keydown", onKey);
         bd.classList.remove("toast-modal-in");
         bd.classList.add("toast-modal-out");
+        bd.inert = true;
+        if (trigger && trigger.isConnected) trigger.focus({ preventScroll: true });
         setTimeout(function () { if (bd.parentNode) bd.parentNode.removeChild(bd); }, 200);
         resolve(v);
       }
       function onKey(e) {
         if (e.key === "Escape") { e.preventDefault(); finish(false); }
-        else if (e.key === "Enter") { e.preventDefault(); finish(true); }
+        else if (e.key === "Tab") {
+          e.preventDefault();
+          (document.activeElement === cancel ? confirm : cancel).focus();
+        }
       }
-      md.querySelector(".toast-modal-confirm").addEventListener("click", function () { finish(true); });
-      md.querySelector(".toast-modal-cancel").addEventListener("click", function () { finish(false); });
+      confirm.addEventListener("click", function () { finish(true); });
+      cancel.addEventListener("click", function () { finish(false); });
       bd.addEventListener("click", function (e) { if (e.target === bd) finish(false); });
       document.addEventListener("keydown", onKey);
     });

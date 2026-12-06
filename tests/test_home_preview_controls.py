@@ -53,7 +53,7 @@ fixture.scripts.forEach(script=>vm.runInContext(script,scope));
     requests.at(-1).resolve({ok:true,json:async()=>({title:'Book '+button.dataset.bookId,author:'Sample author',is_logged_in:false})});
     await new Promise(resolve=>setImmediate(resolve));
     assert.ok(body.textContent.includes('Book '+button.dataset.bookId),'The clicked book owns its content');
-    assert.ok(body.textContent.includes('Reviews'));
+  assert.ok(body.textContent.includes('Read or write a review'));
   }
   console.log(fixture.buttons.length+' rendered preview buttons opened the shared modal');
 })().catch(error=>{console.error(error);process.exitCode=1;});
@@ -74,6 +74,24 @@ class Page(HTMLParser):
 
 
 class HomePreviewControlTests(unittest.TestCase):
+    def test_reader_fixture_distinguishes_the_landing_page_from_search(self):
+        from scripts.reader_ui_preview import app
+
+        with app.test_client() as client:
+            landing = client.get('/preview/public', follow_redirects=True).get_data(as_text=True)
+            self.assertTrue('class="home-featured"' in landing, 'Expected Book of the Day')
+            self.assertTrue('id="home-categories-title"' in landing, 'Expected popular categories')
+            self.assertTrue('id="home-recommendations-title"' in landing, 'Expected recommendations')
+            self.assertFalse('id="search-results"' in landing, 'Landing page rendered search results')
+
+            found = client.get('/?search_query=short%20title').get_data(as_text=True)
+            self.assertTrue('id="search-results"' in found, 'Expected search results')
+            self.assertTrue('Short title' in found, 'Expected the matching sample book')
+            self.assertFalse('class="home-featured"' in found, 'Search rendered Book of the Day')
+
+            empty = client.get('/?search_query=no-result-123').get_data(as_text=True)
+            self.assertTrue('No books matched your search.' in empty, 'Expected the no-results message')
+
     def test_home_and_hub_clicks_have_one_shared_preview(self):
         env = Environment(loader=ChoiceLoader([
             DictLoader({'user/base.html': '{% block content %}{% endblock %}{% block scripts %}{% endblock %}'}),
@@ -91,7 +109,7 @@ class HomePreviewControlTests(unittest.TestCase):
                        recommended_books=[], total_books=2, total_downloads=0, total_users=0,
                        total_categories=1, recent_reviews=[], user_downloads=0, user_favorites=0,
                        user_reviews=0, q='', sort='latest', books_jsonld={}, request=type('Request', (), {
-                           'host_url':'https://example.test/', 'base_url':'https://example.test/learn/python'})())
+                           'host_url':'https://example.test/', 'base_url':'https://example.test/learn/python', 'args':{}})())
         for page in ('index', 'learning_hub'):
             with self.subTest(page=page):
                 html = env.get_template('user/' + page + '.html').render(**context)

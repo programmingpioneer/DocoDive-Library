@@ -1,0 +1,56 @@
+{% extends 'admin/admin_base.html' %}
+{% block title %}Edit official profile · DocoDive Studio{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/studio-official.css',v='20261125-a12') }}">{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/studio-official.js',v='20261125-a12') }}"></script>{% endblock %}
+{% block content %}
+<div class="studio-official studio-official-edit">
+  <header class="studio-section-heading">
+    <div><a class="studio-official-back" data-profile-leave href="{{ url_for('admin.admin_official_profile') }}">{{ icon('arrow-left') }} Official account</a><h1>Edit official profile</h1></div>
+  </header>
+  <form method="post" enctype="multipart/form-data" class="studio-form studio-official-form" data-official-edit data-saved-name="{{ profile.display_name }}" data-saved-bio="{{ profile.bio }}">
+    <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+    <input type="hidden" name="revision" value="{{ revision }}">
+    {% if error %}
+    <div id="official-profile-error" class="studio-inline-note studio-official-error" role="alert" tabindex="-1" autofocus>
+      {{ icon('info') }}<div>{{ error }}{% if error_field %} <a href="#official-{{ error_field }}">Go to field</a>{% endif %}
+      {% if draft.blocked %}<p><a target="_blank" rel="noopener" href="{{ url_for('admin.edit_official_profile') }}">Open the current editor in a new tab</a></p>{% endif %}</div>
+    </div>
+    {% endif %}
+    <div class="studio-field studio-official-avatar-field">
+      <div class="studio-official-avatar">
+        <img data-avatar-preview src="{{ profile.avatar or url_for('static',filename='images/avatar-fallback.svg') }}" data-image-fallback="{{ url_for('static',filename='images/avatar-fallback.svg') }}" width="100" height="100" alt="Official profile picture">
+        <label for="official-avatar" title="Change profile picture">{{ icon('image') }}<span class="visually-hidden">Change profile picture</span></label>
+        <input class="visually-hidden" type="file" id="official-avatar" name="avatar" accept=".jpg,.jpeg,.png,.gif,.webp" aria-describedby="official-avatar-limit{% if error_field=='avatar' %} official-profile-error{% endif %}"{% if error_field=='avatar' %} aria-invalid="true"{% endif %}>
+      </div>
+      <small id="official-avatar-limit">JPEG, PNG, GIF or WebP up to 10 MB and 16 megapixels.{% if error %} Re-select your image if needed.{% endif %}</small>
+      <small data-avatar-status role="status"></small>
+    </div>
+    <div class="studio-field">
+      <label for="official-display_name">Display name</label>
+      <input class="form-control" id="official-display_name" name="display_name" required maxlength="101" value="{{ draft.display_name }}" aria-describedby="official-name-limit{% if error_field=='display_name' %} official-profile-error{% endif %}"{% if error_field=='display_name' %} aria-invalid="true"{% endif %}>
+      <small id="official-name-limit">Up to 50 characters for each name part.</small>
+    </div>
+    <div class="studio-field">
+      <label for="official-handle">Username</label>
+      <input class="form-control" id="official-handle" value="@{{ profile.username }}" readonly>
+    </div>
+    <div class="studio-field">
+      <label for="official-bio">Bio</label>
+      <textarea class="form-control" id="official-bio" name="bio" maxlength="500" rows="4" aria-describedby="official-bio-limit{% if error_field=='bio' %} official-profile-error{% endif %}"{% if error_field=='bio' %} aria-invalid="true"{% endif %}>{{ draft.bio }}</textarea>
+      <small id="official-bio-limit"><span>Visible on the public profile.</span><span data-bio-count>{{ draft.bio|length }} / 500</span></small>
+    </div>
+    <div class="studio-savebar">
+      <button type="submit" class="btn btn-primary" {% if draft.blocked %}disabled{% endif %}>{{ icon('check') }} Save changes</button>
+      <a class="btn btn-secondary" data-profile-leave href="{{ url_for('admin.admin_official_profile') }}">Cancel</a>
+    </div>
+  </form>
+  <dialog class="studio-official-discard" data-profile-discard aria-labelledby="profile-discard-title">
+    <h2 id="profile-discard-title">Discard your changes?</h2>
+    <p>Your unsaved edits will be lost.</p>
+    <form method="dialog" class="studio-actions">
+      <button class="btn btn-secondary" value="keep" autofocus>Keep editing</button>
+      <button class="btn btn-primary" value="discard">Discard changes</button>
+    </form>
+  </dialog>
+</div>
+{% endblock %}

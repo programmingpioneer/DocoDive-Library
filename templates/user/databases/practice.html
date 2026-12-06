@@ -1,4 +1,5 @@
 {% extends 'user/_lesson_base.html' %}
+{% from 'user/_learning_storage.html' import learning_storage_key with context %}
 {% from 'user/_icons.html' import icon %}
 {% block title %}Databases Practice Hub — SQL, Indexing, Transactions & Scaling Challenges | DocoDive{% endblock %}
 {% block meta_description %}Practice databases with interactive challenges: MCQs and SQL/output prediction across fundamentals, joins, indexing, transactions, query optimization, and distributed systems — beginner to advanced.{% endblock %}
@@ -238,9 +239,9 @@
 {% block scripts %}
 <script>
   const PRACTICE_DATA = {{ practice_items|tojson }};
-  const LS_SPACED = 'doco_db_spaced_rep';
-  const LS_MISTAKES = 'doco_db_mistakes';
-  const LS_TOPICS = 'doco_db_topic_stats';
+  const LS_SPACED = {{ learning_storage_key('doco_db_spaced_rep')|tojson }};
+  const LS_MISTAKES = {{ learning_storage_key('doco_db_mistakes')|tojson }};
+  const LS_TOPICS = {{ learning_storage_key('doco_db_topic_stats')|tojson }};
 
   let currentLevel = 'beginner';
   let currentTopic = '';

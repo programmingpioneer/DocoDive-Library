@@ -1,0 +1,17 @@
+{% extends 'admin/auth_base.html' %}
+{% from 'admin/_workspace_notices.html' import workspace_notice %}
+{% set support_auth=true %}
+{% block title %}Support access · DocoDive{% endblock %}
+{% block auth_content %}
+<div class="studio-auth-heading">
+  <h1 id="studio-auth-title" tabindex="-1">Unable to continue</h1>
+</div>
+{{ workspace_notice(message, 'danger') }}
+{% if retry_invitation %}
+  <a class="btn btn-primary" href="{{ request.path }}">{{ icon('arrow-right') }}Reopen invitation</a>
+{% elif show_support_link %}
+  <a class="btn btn-primary" href="{{ url_for('team.dashboard') }}">{{ icon('arrow-right') }}Open Official Support</a>
+{% else %}
+  <a class="btn btn-primary" href="{{ url_for('team.login') }}">{{ icon('arrow-left') }}Return to team sign in</a>
+{% endif %}
+{% endblock %}

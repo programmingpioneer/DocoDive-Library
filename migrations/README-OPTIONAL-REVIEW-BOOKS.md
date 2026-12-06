@@ -11,7 +11,7 @@ This file has **not been run against a database**. The repository does not provi
 3. Run the complete file in one connection with stop-on-error enabled. For the command-line MySQL client on PowerShell, the following supplies batch input; replace the saved connection and database names with the reviewed target. Use the deployment's existing authentication method rather than putting a password in the command:
 
    ```powershell
-   Get-Content -Raw -LiteralPath 'D:\MY PROJECTS\PioneerDocoDive\migrations\20261106_optional_review_books.sql' | mysql --login-path=YOUR_SAVED_CONNECTION --database=YOUR_DATABASE --default-character-set=utf8mb4
+   Get-Content -Raw -LiteralPath 'D:\MY PROJECTS\PioneerDocoDive\migrations\20261106_optional_review_books.sql' | mysql --login-path=YOUR_SAVED_CONNECTION --database=YOUR_DATABASE --ssl-mode=VERIFY_IDENTITY --ssl-ca=YOUR_TRUSTED_CA --default-character-set=utf8mb4
    ```
 
    Do not add `--force` or use a script runner that continues after errors. If using an administration interface instead, open the file and select its stop-on-error execution option.

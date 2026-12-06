@@ -1,14 +1,17 @@
+{% from 'user/_moderation_controls.html' import controls as community_controls %}
 {% extends 'user/base.html' %}
 {% from 'user/_icons.html' import icon %}
+{% from 'user/_official_review_reply.html' import official_review_reply,verified_tick %}
 {% block title %}Reader Reviews | DocoDive{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/reviews.css',v='20261106-previews-reviews-1') }}">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/reviews.css',v='20261115-reply-identity') }}">{% endblock %}
 {% block content %}
+{% set review_roles=workspace_badges_many(reviews|map(attribute='user_id',default=none)|list) if workspace_badges_many is defined else {} %}
 {% set written_total = breakdown.values()|sum %}
 <div class="reviews-page" id="reviewPage">
   <div class="container reviews-container">
     <header class="reviews-hero">
       <div><span class="reviews-eyebrow">{{ icon('message') }} THE READER COMMUNITY</span><h1>Every reader has a story.</h1><p>Reviews, discoveries and honest feedback from the DocoDive community.</p></div>
-      <button class="reviews-button reviews-button-primary" type="button" data-write-review>{{ icon('edit') }} Add Review</button>
+      {% if not current_user_is_official %}<button class="reviews-button reviews-button-primary" type="button" data-write-review>{{ icon('edit') }} Add Review</button>{% endif %}
     </header>
     <div class="reviews-layout">
       <aside class="reviews-overview" aria-label="Community ratings overview">
@@ -24,28 +27,30 @@
           </div>
           <p class="reviews-rating-note">Based on written reader reviews of books and DocoDive.</p>
         </section>
-        <section class="reviews-invitation"><span class="reviews-invitation-icon">{{ icon('lightbulb') }}</span><h2>Your experience matters.</h2><p>Found a useful book? Share what worked for you and what could be better.</p><button class="reviews-text-button" type="button" data-write-review>Write a review {{ icon('arrow-right') }}</button><a href="/community-guidelines">Read our community guidelines</a></section>
+        {% if not current_user_is_official %}<section class="reviews-invitation"><span class="reviews-invitation-icon">{{ icon('lightbulb') }}</span><h2>Your experience matters.</h2><p>Found a useful book? Share what worked for you and what could be better.</p><button class="reviews-text-button" type="button" data-write-review>Write a review {{ icon('arrow-right') }}</button><a href="/community-guidelines">Read our community guidelines</a></section>{% endif %}
       </aside>
       <section class="reviews-feed" aria-labelledby="reviewListHeading">
         <div class="reviews-section-heading"><div><span class="reviews-small-label">FROM THE COMMUNITY</span><h2 id="reviewListHeading">Reader reviews</h2></div><span class="reviews-feed-label">{{ icon('clock') }} Most recent</span></div>
         <div class="reviews-list">
           {% for r in reviews %}{% set rating = [5, [0,r.rating|int]|max]|min %}
-          <article class="reader-review">
+          <article class="reader-review" data-moderation-item>
             <header class="reader-review-header">
               <a class="reader-review-identity" href="/user/profile/{{ r.username }}">
                 {% if r.avatar %}<img src="{{ r.avatar }}" alt="" class="reader-review-avatar" width="44" height="44" loading="lazy" referrerpolicy="no-referrer">{% else %}<span class="reader-review-avatar reader-review-initial" aria-hidden="true">{{ (r.full_name or r.username or 'R')[:1]|upper }}</span>{% endif %}
-                <span><strong>{{ r.full_name or r.username }}</strong><span class="reader-review-date">{{ icon('calendar') }} {{ r.created_at }}</span></span>
+                <span><strong class="official-review-name">{{ r.full_name or r.username }}{{ verified_tick(review_roles.get(r.user_id|string,{}).badge) }}</strong><span class="reader-review-date">{{ icon('calendar') }} {{ r.created_at }}</span></span>
               </a>
               <span class="reader-review-score" aria-label="{{ rating }} out of 5 stars">{{ icon('star') }} {{ rating }}<span>/5</span></span>
             </header>
             <p class="reader-review-comment">{{ r.comment }}</p>
+            {% for reply in r.official_replies|default([]) %}{{ official_review_reply(reply.text if reply is mapping else reply, owned_id=reply.id if reply.owned and can_moderate_community else none, badge=official_staff_badge() if official_staff_badge is defined else none) }}{% endfor %}
             {% if r.book_id %}
               {% if r.book_title %}<a class="reader-review-book" href="{{ url_for('book_detail',slug=r.book_slug or r.book_id,book_id=r.book_id) }}" title="{{ r.book_title }}">{{ icon('book') }}<span>{{ r.book_title }}</span></a>{% else %}<span class="reader-review-book">{{ icon('book') }}<span>Book unavailable</span></span>{% endif %}
             {% else %}<span class="reader-review-book">{{ icon('message') }}<span>DocoDive feedback</span></span>{% endif %}
+            {% if can_moderate_community and (not r.book_id or r.book_title) %}{{ community_controls('review', r.review_id, remove=can_remove_community, ticket=can_request_community_removal) }}{% endif %}
             <div class="reader-review-bottom"><span class="reviews-stars" role="img" aria-label="{{ rating }} out of 5 stars">{% for i in range(5) %}{{ icon('star','is-filled' if i < rating else '') }}{% endfor %}</span><a href="/user/profile/{{ r.username }}">View reader {{ icon('arrow-right') }}</a></div>
           </article>
           {% else %}
-          <div class="reviews-empty"><span>{{ icon('message') }}</span><h3>No written reviews yet</h3><p>Be the first to share a book that made a difference to your learning.</p><button class="reviews-button reviews-button-primary" type="button" data-write-review>{{ icon('edit') }} Write the first review</button></div>
+          <div class="reviews-empty"><span>{{ icon('message') }}</span><h3>No written reviews yet</h3>{% if not current_user_is_official %}<p>Be the first to share a book that made a difference to your learning.</p><button class="reviews-button reviews-button-primary" type="button" data-write-review>{{ icon('edit') }} Write the first review</button>{% endif %}</div>
           {% endfor %}
         </div>
         {% if total_pages > 1 %}<nav class="reviews-pagination" aria-label="Reviews pages">{% if page > 1 %}<a href="{{ url_for('reviews_page',page=page-1) }}">{{ icon('arrow-left') }} Previous</a>{% endif %}<span>Page {{ page }} of {{ total_pages }}</span>{% if page < total_pages %}<a href="{{ url_for('reviews_page',page=page+1) }}">Next {{ icon('arrow-right') }}</a>{% endif %}</nav>{% endif %}

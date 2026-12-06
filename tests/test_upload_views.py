@@ -33,5 +33,15 @@ class UploadViewTests(unittest.TestCase):
         self.assertIsNotNone(doc.select_one('a[href="/community-guidelines"]'))
         self.assertIsNotNone(doc.select_one('a[href="/contact"]'))
         self.assertIsNotNone(doc.select_one('[data-upload-summary]'))
+        self.assertIsNotNone(doc.select_one('nav#uploadsPagination[aria-label="Upload history pages"]'))
+        for button in ('uploadsPreviousBtn','uploadsNextBtn'):
+            self.assertEqual(doc.select_one('#'+button).get('aria-controls'),'pending-uploads-list')
+            self.assertTrue(doc.select_one('#'+button).has_attr('disabled'))
+        self.assertIsNotNone(doc.select_one('#uploadsRange[role=status]'))
+        discovery=doc.select_one('.mobile-learning-discovery [data-open-learning-panel]')
+        self.assertEqual(discovery.get('aria-controls'),'learning-subject-panel')
+        self.assertIsNotNone(discovery.select_one('strong'))
+        self.assertIsNotNone(discovery.select_one('small'))
+        self.assertIsNone(doc.select_one('.mobile-learning-compact'))
 
 if __name__=='__main__':unittest.main()

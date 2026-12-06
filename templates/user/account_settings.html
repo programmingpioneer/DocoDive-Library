@@ -1,31 +1,105 @@
 {% extends 'user/base.html' %}
 {% from 'user/_icons.html' import icon %}
+{% from 'user/_official_review_reply.html' import verified_tick %}
+{% from 'shared/_navbar_avatar.html' import navbar_avatar %}
+{% macro password_field(id, name, label, autocomplete, limit, help_id='') %}
+  <div>
+    <label class="form-label" for="{{ id }}">{{ label }}</label>
+    <div class="settings-password-input">
+      <input class="form-control" id="{{ id }}" name="{{ name }}" type="password" autocomplete="{{ autocomplete }}"
+             maxlength="{{ limit }}" {% if autocomplete == 'new-password' %}minlength="15"{% endif %}
+             {% if help_id %}aria-describedby="{{ help_id }}"{% endif %} required>
+      <button type="button" data-auth-password="{{ id }}" data-password-label="{{ label|lower }}"
+              aria-label="Show {{ label|lower }}" aria-controls="{{ id }}" aria-pressed="false" hidden>
+        <span data-eye-open>{{ icon('eye') }}</span>
+        <span data-eye-closed hidden>{{ icon('eye-off') }}</span>
+      </button>
+    </div>
+  </div>
+{% endmacro %}
 {% block title %}Account settings | DocoDive{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/settings.css',v='20261031-3') }}">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/settings.css',v='20261128-account') }}">{% endblock %}
 {% block content %}
-<section class="settings-page container">
-  <header class="settings-heading"><span class="settings-heading-icon">{{ icon('settings') }}</span><div><p class="settings-kicker">YOUR ACCOUNT</p><h1>Account settings</h1><p>Security, preferences and privacy in one place.</p></div></header>
+<section class="settings-page settings-workspace container">
+  {% set identity = session.get('user_display_name') or username %}
+  {% set settings_roles = workspace_badges(session.get('user_id')) if workspace_badges is defined else {} %}
   <div class="settings-layout">
-    <nav class="settings-nav" aria-label="Settings sections">
-      <a href="#account">{{ icon('user') }}<span>Account</span></a><a href="#password">{{ icon('shield') }}<span>Password & security</span></a><a href="#preferences">{{ icon('sliders') }}<span>Preferences</span></a><a href="#delete-account">{{ icon('trash') }}<span>Delete account</span></a>
-    </nav>
+    <header class="settings-heading">
+      <span class="settings-heading-icon">{{ icon('settings') }}</span>
+      <div><h1>Account settings</h1><p>Manage your profile, security and preferences.</p></div>
+    </header>
+    <aside class="settings-sidebar">
+      <section class="settings-profile-card" aria-label="Your profile">
+        <div class="settings-profile-cover" aria-hidden="true"></div>
+        <div class="settings-profile-identity">
+          {{ navbar_avatar(session.get('avatar_url'), identity) }}
+          <div><strong>{{ identity }} {{ verified_tick(settings_roles.badge) }}</strong><span>@{{ username }}</span></div>
+          <a href="/user/profile/edit" class="settings-profile-edit" aria-label="Edit profile">{{ icon('edit') }}</a>
+        </div>
+      </section>
+      <nav class="settings-nav" aria-label="Settings sections">
+        <a href="#account">{{ icon('user') }}<span><strong>Account details</strong><small>Profile and personal information</small></span>{{ icon('chevron-right') }}</a>
+        <a href="#password">{{ icon('shield') }}<span><strong>Password &amp; security</strong><small>Change or reset your password</small></span>{{ icon('chevron-right') }}</a>
+        <a href="#preferences">{{ icon('sliders') }}<span><strong>Preferences</strong><small>Book emails and appearance</small></span>{{ icon('chevron-right') }}</a>
+        <a href="#privacy-visibility">{{ icon('eye') }}<span><strong>Privacy</strong><small>Cookies and privacy policy</small></span>{{ icon('chevron-right') }}</a>
+        <a href="#delete-account">{{ icon('trash') }}<span><strong>Account deletion</strong><small>Review and request deletion</small></span>{{ icon('chevron-right') }}</a>
+      </nav>
+      <aside class="settings-help-card"><strong>{{ icon('message') }} Need help?</strong><a href="/help">Open the Help Center {{ icon('arrow-right') }}</a></aside>
+    </aside>
     <div class="settings-sections">
       {% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<p role="status" class="settings-note">{{ message }}</p>{% endfor %}{% endwith %}
-      {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
-      <section class="settings-card" id="account"><h2>{{ icon('user') }} Account details</h2><dl class="settings-details"><div><dt>Username</dt><dd>{{ username }}</dd></div><div><dt>Email address</dt><dd>{{ email }}</dd></div></dl><a class="settings-inline-link" href="/user/profile/edit">{{ icon('edit') }} Edit profile {{ icon('arrow-right') }}</a></section>
-      <section class="settings-card" id="password"><h2>{{ icon('shield') }} Password & security</h2><p>Choose a unique password. Updating it signs out all reader and Studio sessions.</p>
+      <section class="settings-card" aria-labelledby="account">
+        <header class="settings-card-header">
+          <h2 id="account" tabindex="-1">{{ icon('user') }} Account details</h2>
+          <a class="settings-inline-link" href="/user/profile/{{ username|urlencode }}">View public profile {{ icon('arrow-right') }}</a>
+        </header>
+        <dl class="settings-details">
+          <div><dt>Username</dt><dd>{{ icon('user') }} {{ username }}</dd></div>
+          <div><dt>Email address</dt><dd>{{ icon('mail') }} {{ email }} <small>Private</small></dd></div>
+          <div><dt>Display name</dt><dd>{{ icon('user') }} {{ identity }}</dd></div>
+        </dl>
+        <a class="settings-inline-link" href="/user/profile/edit">{{ icon('edit') }} Edit profile</a>
+      </section>
+      <section class="settings-card" aria-labelledby="password">
+        <h2 id="password" tabindex="-1">{{ icon('shield') }} Password &amp; security</h2>
+        <p>Changing your password signs you out everywhere, including any Studio or Support sessions.</p>
+        {% if error %}<p class="alert alert-danger" role="alert" id="settings-password-error" tabindex="-1" autofocus>{{ error }}</p>{% endif %}
+        <div class="settings-security-layout">
         <form method="post" action="{{ url_for('account_settings') }}" class="settings-password-form">
           <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
-          <div><label class="form-label" for="settings-current">Current password</label><input class="form-control" id="settings-current" name="current_password" type="password" autocomplete="current-password" maxlength="1024" required></div>
-          <div><label class="form-label" for="settings-password">New password</label><input class="form-control" id="settings-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" aria-describedby="password-help" required></div>
-          <div><label class="form-label" for="settings-confirm">Confirm new password</label><input class="form-control" id="settings-confirm" name="confirm_password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></div>
-          <p id="password-help" class="settings-help">8–128 characters. A longer passphrase is easier to remember.</p>
+          {{ password_field('settings-current', 'current_password', 'Current password', 'current-password', 1024) }}
+          {{ password_field('settings-password', 'password', 'New password', 'new-password', 128, 'password-help') }}
+          {{ password_field('settings-confirm', 'confirm_password', 'Confirm new password', 'new-password', 128) }}
+          <p id="password-help" class="settings-help">15–128 characters. A longer passphrase is easier to remember.</p>
           <button class="btn btn-primary" type="submit">{{ icon('lock') }} Change password</button>
         </form>
-        <div class="settings-divider"><h3>{{ icon('mail') }} Need to reset your password?</h3><p>Use email recovery if you forgot your password or signed in with a social account.</p><a class="btn btn-outline-dark" href="/forgot-password">{{ icon('mail') }} Reset password by email</a></div>
+        <div class="settings-divider"><h3>{{ icon('mail') }} Password reset</h3><p>Recover access or set a password using the email on your account.</p><a class="btn btn-outline-dark" href="/forgot-password">Reset password by email {{ icon('arrow-right') }}</a></div>
+        </div>
       </section>
-      <section class="settings-card" id="preferences"><h2>{{ icon('sliders') }} Preferences</h2><div class="settings-shortcuts"><a href="/user/preferences">{{ icon('bell') }}<span>Notification preferences<small>Book alerts and email frequency</small></span>{{ icon('arrow-right') }}</a><button type="button" data-cookie-settings>{{ icon('settings') }}<span>Cookie preferences<small>Optional analytics and support</small></span>{{ icon('arrow-right') }}</button><a href="/privacy">{{ icon('shield') }}<span>Privacy Policy<small>How your information is handled</small></span>{{ icon('arrow-right') }}</a></div></section>
-      <section class="settings-card settings-danger" id="delete-account"><h2>{{ icon('trash') }} Delete account</h2><p>Verify your email to request deletion. Your sessions are signed out and the request goes to an administrator.</p><p>You can restore your account within <strong>15 days of your request</strong>. Permanent deletion requires approval and an elapsed grace period. Unapproved requests remain pending.</p><details class="settings-deletion-details"><summary>What happens to my data?</summary><p>Public books stay in the library without your account association. Recently Deleted name/email records are removed 30 days after deletion. <a href="/data-deletion">Read the complete deletion guide</a>.</p></details>{% include 'user/_deletion_controls.html' %}</section>
+      <section class="settings-card" aria-labelledby="preferences">
+        <h2 id="preferences" tabindex="-1">{{ icon('sliders') }} Preferences</h2>
+        <div class="settings-shortcuts">
+          <a href="/user/preferences">{{ icon('bell') }}<span>Notification preferences<small>Book emails, subjects and frequency</small></span>{{ icon('arrow-right') }}</a>
+          <div class="settings-appearance">{{ icon('moon') }}<span>Appearance<small>Saved on this device</small></span>{% include 'shared/_theme_toggle.html' %}</div>
+        </div>
+      </section>
+      <section class="settings-card" aria-labelledby="privacy-visibility">
+        <h2 id="privacy-visibility" tabindex="-1">{{ icon('eye') }} Privacy</h2>
+        <div class="settings-shortcuts">
+          <button type="button" data-cookie-settings>{{ icon('settings') }}<span>Cookie preferences<small>Optional analytics and support chat</small></span>{{ icon('arrow-right') }}</button>
+          <a href="/privacy">{{ icon('shield') }}<span>Privacy Policy<small>How DocoDive handles your information</small></span>{{ icon('arrow-right') }}</a>
+        </div>
+      </section>
+      <section class="settings-card{% if not protected %} settings-danger{% endif %}" aria-labelledby="delete-account">
+        {% if not protected %}<span class="settings-danger-label">Danger zone</span>{% endif %}
+        <h2 id="delete-account" tabindex="-1">{{ icon('trash') }} Account deletion</h2>
+        {% if not protected %}
+        <p>Verify your email to send a deletion request for administrator approval.</p>
+        {% include 'user/_deletion_policy.html' %}
+        {% endif %}
+        {% include 'user/_deletion_controls.html' %}
+        {% if protected %}<a href="/data-deletion">Read the data deletion guide</a>{% endif %}
+      </section>
     </div>
   </div>
 </section>

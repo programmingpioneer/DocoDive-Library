@@ -1,4 +1,5 @@
 {% extends 'user/_lesson_base.html' %}
+{% from 'user/_learning_storage.html' import learning_storage_key with context %}
 {% from 'user/_icons.html' import icon %}
 {% block title %}C & C++ Practice Hub — Coding Challenges, MCQs, Debugging | DocoDive{% endblock %}
 {% block meta_description %}Master C and C++ with interactive practice: coding challenges, MCQ quizzes, output prediction, and debugging tasks covering pointers, memory management, pthreads, STL, smart pointers, templates, and more — from beginner to advanced.{% endblock %}
@@ -281,9 +282,9 @@
 {% block scripts %}
 <script>
   const PRACTICE_DATA = {{ practice_items|tojson }};
-  const LS_SPACED = 'doco_cc_spaced_rep';
-  const LS_MISTAKES = 'doco_cc_mistakes';
-  const LS_TOPICS = 'doco_cc_topic_stats';
+  const LS_SPACED = {{ learning_storage_key('doco_cc_spaced_rep')|tojson }};
+  const LS_MISTAKES = {{ learning_storage_key('doco_cc_mistakes')|tojson }};
+  const LS_TOPICS = {{ learning_storage_key('doco_cc_topic_stats')|tojson }};
 
   let currentLang = 'c';
   let currentLevel = 'beginner';

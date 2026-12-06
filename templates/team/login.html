@@ -1,0 +1,49 @@
+{% extends 'admin/auth_base.html' %}
+{% from 'admin/_workspace_notices.html' import workspace_notice %}
+{% set support_auth=true %}
+{% set auth_screen='login' %}
+{% block title %}Official Support sign in · DocoDive{% endblock %}
+{% block auth_content %}
+<div class="studio-auth-heading">
+  <h1 id="studio-auth-title" tabindex="-1"{% if error %} autofocus aria-describedby="sign-in-error"{% endif %}>Sign in to Official Support</h1>
+  {% if support_ready %}
+  <p>Continue with your verified account <strong>{{ team_user.email }}</strong>.</p>
+  {% else %}
+  <p>Use your verified account to continue.</p>
+  {% endif %}
+</div>
+{% if error %}{{ workspace_notice(error, 'danger', message_id='sign-in-error') }}{% endif %}
+{% if support_ready %}
+<form method="post" action="{{ url_for('team.login') }}" class="studio-auth-form">
+  <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+  <input type="hidden" name="action" value="continue">
+  <button class="studio-auth-submit" type="submit"><span>Continue to Official Support</span>{{ icon('arrow-right') }}</button>
+</form>
+<form method="post" action="{{ url_for('team.logout') }}" class="support-auth-switch">
+  <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+  <button type="submit" class="btn btn-ghost">{{ icon('logout') }}Use another account</button>
+</form>
+{% else %}
+<form method="post" action="{{ url_for('team.login') }}" class="studio-auth-form">
+  <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+  <div class="studio-auth-field">
+    <label for="support-email">{{ icon('mail') }}Email address</label>
+    <div class="staff-auth-lead-field">
+      {{ icon('mail') }}
+      <input id="support-email" type="email" name="email" autocomplete="username" required maxlength="254" placeholder="Enter your DocoDive email" value="{{ request.form.get('email','')[:254] }}">
+    </div>
+  </div>
+  <div class="studio-auth-field">
+    <label for="support-password">{{ icon('lock') }}Password</label>
+    <div class="studio-password-field staff-auth-lead-field">
+      {{ icon('lock') }}
+      <input id="support-password" type="password" name="password" autocomplete="current-password" required maxlength="1024" placeholder="Enter your password" aria-describedby="support-password-help">
+      <button class="studio-password-toggle" type="button" data-password-toggle="support-password" aria-controls="support-password" aria-label="Show password" aria-pressed="false" hidden><span data-eye-open>{{ icon('eye') }}</span><span data-eye-closed hidden>{{ icon('eye-off') }}</span></button>
+    </div>
+  </div>
+  <button class="studio-auth-submit" type="submit">{{ icon('logout') }}<span>Send sign-in code</span>{{ icon('arrow-right') }}</button>
+  <p class="studio-auth-security-note staff-auth-security-note" id="support-password-help">{{ icon('info') }}<span>We’ll email you a one-time verification code to confirm your sign-in.</span></p>
+</form>
+<div class="staff-auth-invitation-help">{{ icon('mail') }}<div><strong>Need access?</strong><p>Open the invitation from your team owner or ask them to send you one.</p></div></div>
+{% endif %}
+{% endblock %}

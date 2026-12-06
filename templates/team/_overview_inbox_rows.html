@@ -1,0 +1,16 @@
+{% for entry in rows or [] %}
+<li class="s07-inbox-row" data-kind="{{ key }}">
+  <a href="{{ url_for('team.inbox',kind=key,item=entry.id) }}">
+    <span class="s07-type-icon">{{ icon(queue_labels[key][1]) }}</span>
+    <span class="s07-inbox-text">
+      <strong>{{ entry.title if key=='suggestions' else entry.author.name }}</strong>
+      <small>{% if key=='suggestions' %}{{ entry.author.name }}{% elif key=='reviews' %}Review{% if entry.rating is not none %} · {{ entry.rating }}/5{% endif %}{% else %}Book question{% endif %}{% if entry.stamp %} · {{ (entry.stamp|string)[:16] }} UTC{% endif %}</small>
+      {% if key!='suggestions' and entry.book %}<span>{{ entry.book }}</span>{% endif %}
+      {% if entry.body and (filters.mode or key=='suggestions') %}<span class="s07-inbox-excerpt">{{ entry.body|truncate(135,true,'…') }}</span>{% endif %}
+      {% if entry.announcement %}<span class="s07-inbox-excerpt">{{ entry.announcement|truncate(100,true,'…') }}</span>{% endif %}
+    </span>
+    {% if filters.mode %}<span class="s07-status">{{ 'Replied' if entry.replied else 'Open' }}</span>{% endif %}
+    {{ icon('chevron-right') }}
+  </a>
+</li>
+{% else %}<li class="s07-empty">{{ 'This queue is temporarily unavailable.' if rows is none else 'No conversations to show.' }}</li>{% endfor %}

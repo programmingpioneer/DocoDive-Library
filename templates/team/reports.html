@@ -1,0 +1,116 @@
+{% extends 'team/base.html' %}
+{% from 'team/_report_visuals.html' import exact_table, insights, issue_mix, trend_plot %}
+{% set base=url_for('team.reports') %}
+{% macro report_url(view=none, trend=none, page=none, anchor=none) -%}
+{{- url_for('team.reports',days=filters.days,assignment=filters.assignment,state=filters.state or none,q=filters.q or none,sort=filters.sort if filters.sort!='newest' else none,trend=trend or filters.trend,view=view or none,page=page if page and page>1 else none,_anchor=anchor) -}}
+{%- endmacro %}
+{% macro export_button() %}
+{% if report and report.tickets is not none and report.help_count is not none %}
+<a class="btn btn-primary s05-primary" href="{{ url_for('team.reports_export',days=filters.days,assignment=filters.assignment) }}">{{ icon('download') }} Export aggregate CSV</a>
+{% endif %}
+{% endmacro %}
+{% block title %}Reports · Official Support · DocoDive{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/support-reports.css',v='20261127-s07') }}">{% endblock %}
+{% block drawer_controls %}<button class="studio-icon-button s05-drawer-close" type="button" data-studio-drawer-close aria-label="Close navigation">{{ icon('x') }}</button>{% endblock %}
+{% block sidebar_support %}
+<div class="s05-sidebar-card"><span aria-hidden="true">{{ icon('chart') }}</span><strong>Reports &amp; Insights</strong>{{ export_button() }}</div>
+{% endblock %}
+{% block breadcrumb %}
+<span class="s05-crumb">Official Support {{ icon('chevron-right') }} <strong>Reports</strong></span>
+<a class="s05-mobile-brand" href="{{ url_for('team.dashboard') }}" aria-label="DocoDive Official Support overview"><span class="studio-brand-mark">{{ icon('shield') }}</span><span>DocoDive<small>Official Support</small></span></a>
+{% endblock %}
+{% block header_tools %}
+{% if filters %}<form class="s05-header-search" action="{{ base }}" role="search">
+  <input type="hidden" name="days" value="{{ filters.days }}"><input type="hidden" name="assignment" value="{{ filters.assignment }}"><input type="hidden" name="view" value="activity">
+  <label class="visually-hidden" for="s05-header-query">Search report tickets</label><input type="search" id="s05-header-query" name="q" maxlength="100" value="{{ filters.q }}" placeholder="Search report tickets">
+  <button class="studio-icon-button" type="submit" aria-label="Search tickets">{{ icon('search') }}</button>
+</form>{% endif %}
+{% endblock %}
+{% block bottom_navigation %}
+<nav class="s05-bottom-nav" aria-label="Support shortcuts">
+  {% for endpoint,label,glyph in [('team.dashboard','Overview','grid'),('team.support_tickets','Tickets','inbox'),('team.help_articles','Help','book'),('team.reports','Reports','chart')] %}
+  <a href="{{ url_for(endpoint) }}"{% if label=='Reports' %} aria-current="page"{% endif %}>{{ icon(glyph) }}{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endblock %}
+{% block content %}
+<div class="s05-page{% if filters and filters.view %} s05-page--detail{% endif %}">
+  <header class="s05-heading">
+    <div>{% if filters and filters.view %}<a class="btn btn-secondary s05-back" href="{{ report_url() }}" aria-label="Back to Reports">{{ icon('arrow-left') }}</a>{% else %}<span class="s05-heading-icon">{{ icon('chart') }}</span>{% endif %}<div><h1>{{ 'Report Details' if filters and filters.view=='details' else 'Ticket activity' if filters and filters.view=='activity' else 'Reports' }}</h1>{% if not filters or not filters.view %}<p>Track Support performance and community activity.</p>{% endif %}</div></div>
+    {% if not filters or not filters.view %}{{ export_button() }}{% endif %}
+  </header>
+  {% if error %}
+  <section class="studio-panel s05-error"><h2>Reports unavailable</h2><p role="alert">{{ error }}</p><a class="btn btn-secondary" href="{{ report_url(filters.view,filters.trend,filters.page) if filters else base }}">{{ icon('refresh') }} Return to Reports</a></section>
+  {% elif report %}
+  {% set tickets=report.tickets %}
+  {% if not filters.view %}
+  <section class="s05-banner" aria-labelledby="s05-banner-title"><div><h2 id="s05-banner-title">Support Performance Report</h2><p>Ticket, Help Center and Community activity for the selected UTC period.</p></div><div class="s05-banner-art" aria-hidden="true">{{ icon('chart') }}<span>{{ icon('check') }}</span></div></section>
+  {% endif %}
+  {% if filters.view!='details' %}<form class="studio-panel s05-period" method="get" action="{{ base }}">
+    <input type="hidden" name="view" value="{{ filters.view }}"><input type="hidden" name="trend" value="{{ filters.trend }}">
+    {% if filters.q %}<input type="hidden" name="q" value="{{ filters.q }}">{% endif %}
+    {% if filters.state %}<input type="hidden" name="state" value="{{ filters.state }}">{% endif %}
+    {% if filters.sort!='newest' %}<input type="hidden" name="sort" value="{{ filters.sort }}">{% endif %}
+    <div class="s05-field"><label for="s05-days">Reporting period</label><select id="s05-days" class="form-select" name="days">{% for days in periods %}<option value="{{ days }}"{% if filters.days==days %} selected{% endif %}>{{ days }} days</option>{% endfor %}</select></div>
+    <div class="s05-field"><label for="s05-assignment">Ticket assignment</label><select id="s05-assignment" class="form-select" name="assignment">{% for key,label in assignments.items() %}<option value="{{ key }}"{% if filters.assignment==key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <button class="btn btn-primary s05-primary" type="submit" aria-label="Apply Filters">{{ icon('filter') }} <span>Apply Filters</span></button>
+  </form>{% endif %}
+  <details class="s05-scope"><summary>{{ report.start }} to {{ report.end }} UTC<span> · Report scope</span></summary><p>{{ assignments[filters.assignment] }}. Ticket totals use the creation date and current assignment. Community and reader totals use the period across the Support workspace. Issue percentages are rounded.</p></details>
+  {% if tickets is none or report.help_count is none %}<p class="studio-panel s05-error" role="status">Some Support workflow records are unavailable. Available sources are shown below.</p>{% endif %}
+
+  {% if not filters.view %}
+  <section class="s05-metrics" aria-label="Support performance metrics">
+    {% for label,value,glyph,tone in [('Total tickets',tickets.total if tickets else none,'inbox','blue'),('Resolved',tickets.counts.resolved if tickets else none,'check','green'),('In progress',tickets.counts.in_progress if tickets else none,'clock','yellow'),('Escalated',tickets.counts.escalated if tickets else none,'shield','yellow'),('Help articles published',report.help_count,'book','blue')] %}
+    <div data-tone="{{ tone }}"><span class="s05-metric-icon">{{ icon(glyph) }}</span><span>{{ label }}</span><strong>{{ value if value is not none else 'Unavailable' }}</strong></div>
+    {% endfor %}
+  </section>
+  <div class="s05-grid s05-grid--trend">
+    <section class="studio-panel s05-ticket-trend" aria-labelledby="s05-trend-title" id="s05-ticket-trend">
+      <div class="s05-panel-heading"><div><h2 id="s05-trend-title">{{ icon('activity') }} Tickets Trend</h2><p>Selected ticket cohort, grouped by UTC date.</p></div>
+        <nav class="s05-trend-tabs" aria-label="Ticket trend series">{% for key,label in [('opened','Tickets'),('resolved','Resolved')] %}<a href="{{ report_url(trend=key,anchor='s05-ticket-trend') }}"{% if filters.trend==key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+      </div>
+      {% if tickets is not none %}
+      {{ trend_plot(report.trend_plot,'line','Tickets opened' if filters.trend=='opened' else 'Tickets with a recorded resolution') }}
+      <details class="s05-exact"><summary>View exact ticket counts</summary><p>Resolved uses the last recorded resolution in the period for each currently resolved ticket in the cohort.</p>{{ exact_table('Ticket trend by UTC date',('Date','Opened','Recorded resolution'),report.trend_days) }}</details>
+      {% else %}<p class="s05-empty">Ticket history is temporarily unavailable.</p>{% endif %}
+      <a class="btn btn-secondary s05-detail-link s05-mobile-details" href="{{ report_url('details') }}">Report details {{ icon('arrow-right') }}</a>
+    </section>
+    {{ issue_mix(tickets, report_url('details')) }}
+  </div>
+  <div class="s05-grid s05-grid--performance">
+    <section class="studio-panel" aria-labelledby="s05-community-title"><div class="s05-panel-heading"><div><h2 id="s05-community-title">{{ icon('users') }} Community Engagement</h2><p>Suggestions and committed Official reply events.</p></div><div class="s05-community-legend"><span>Suggestions</span><span>Replies</span></div></div>
+      {{ trend_plot(report.community_plot,'bars','Suggestions','Replies') }}
+      <details class="s05-exact"><summary>View exact Community counts</summary>{{ exact_table('Community activity by UTC date',('Date','Suggestions','Audited replies'),report.community_days) }}</details>
+    </section>
+    <section class="studio-panel" aria-labelledby="s05-performance-title">
+      <div class="s05-panel-heading"><div><h2 id="s05-performance-title">{{ icon('chart') }} Content Performance</h2><p>All-time retained counters.</p></div></div>
+      {% set leaders=[('Most viewed book','eye','viewed_books','page views'),('Top downloaded book','download','books','download links'),('Most liked suggestion','lightbulb','top_suggestions','likes'),('Top reader points','star','ranking','points')] %}
+      <ul class="s05-leaders">
+      {% for title,glyph,source,unit in leaders %}
+        {% set rows=report.ranks[source] %}
+        <li><span>{{ icon(glyph) }}</span><div><strong>{{ title }}</strong>{% if rows %}{% if source=='ranking' %}<span>{{ rows[0][0] }}</span>{% elif source=='top_suggestions' %}<a href="{{ url_for('team.inbox',kind='suggestions',item=rows[0][0]) }}">{{ rows[0][1] }}</a>{% else %}<a href="/book/{{ rows[0][0] }}">{{ rows[0][1] }}</a>{% endif %}{% else %}<span>No recorded entries</span>{% endif %}</div>
+          {% if rows %}<small>{{ rows[0][1] if source=='ranking' else rows[0][2] }} {{ unit }}</small>{% endif %}</li>
+      {% endfor %}
+      </ul>
+      <details class="s05-exact"><summary>View ranked records</summary>{% for title,glyph,source,unit in leaders %}<h3>{{ title }}</h3><ol>{% for row in report.ranks[source] %}<li>{% if source=='ranking' %}{{ row[0] }} <small>· {{ row[1] }} {{ unit }}</small>{% elif source=='top_suggestions' %}<a href="{{ url_for('team.inbox',kind='suggestions',item=row[0]) }}">{{ row[1] }}</a> <small>· {{ row[2] }} {{ unit }}</small>{% else %}<a href="/book/{{ row[0] }}">{{ row[1] }}</a> <small>· {{ row[2] }} {{ unit }}</small>{% endif %}</li>{% else %}<li>No recorded entries</li>{% endfor %}</ol>{% endfor %}</details>
+    </section>
+  </div>
+  <div class="s05-grid s05-grid--activity">{% include 'team/_report_activity.html' %}{{ insights(report) }}</div>
+  {% elif filters.view=='activity' %}
+    {% include 'team/_report_activity.html' %}
+  {% else %}
+    <div class="s05-grid s05-grid--details">{{ issue_mix(tickets) }}{{ insights(report) }}</div>
+    <div class="s05-detail-export">{{ export_button() }}</div>
+  {% endif %}
+
+  {% if filters.view!='activity' %}
+  <section class="studio-panel s05-reader" aria-labelledby="s05-reader-title">
+    <div><h2 id="s05-reader-title">{{ icon('activity') }} Reader Activity</h2><p>Recorded daily counters, excluding the Official account. Download links count initiations.</p>
+      {{ exact_table('Recorded daily reader activity',('Day (UTC)','Page responses','Reading opens','Download links','Signed-in active readers'),report.readers,'s05-reader-table') }}
+    </div>
+    {% if not filters.view %}<div class="s05-reader-cta"><span aria-hidden="true">{{ icon('chart') }}</span><h3>Detailed Reports</h3><a class="btn btn-primary s05-primary" href="{{ report_url('details') }}">View full report {{ icon('arrow-right') }}</a></div>{% endif %}
+  </section>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

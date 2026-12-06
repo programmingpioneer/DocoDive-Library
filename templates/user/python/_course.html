@@ -1,0 +1,77 @@
+{% extends 'user/python/_base.html' %}
+{% from 'user/_icons.html' import icon %}
+{% from 'user/_learning_storage.html' import learning_storage_key with context %}
+{% set level = info.slug|capitalize %}
+{% set projects_id = info.slug ~ '-projects' %}
+
+{% block python_content %}
+{% if lessons %}
+<section class="container python-course" data-python-course="{{ info.slug }}" data-lesson-storage-key="{{ learning_storage_key('docodive_python_lessons_' ~ info.slug) }}">
+  <header class="python-course-hero">
+    <div class="python-course-intro">
+    <span class="python-course-symbol">{{ icon('python') }}</span>
+    <div>
+    <p class="python-level">{{ level }} <span>·</span> {% block track_label %}Free Learning Path{% endblock %}</p>
+    <h1>Python {{ level }} Guide</h1>
+    <p class="python-course-description">{% block course_description %}{% endblock %}</p>
+    <ul class="python-course-facts">
+      <li>{{ icon('clock') }} {{ course_duration }}</li>
+      <li>{{ icon('book') }} {{ lessons|length }} lessons</li>
+      <li><a href="#{{ projects_id }}">{{ icon('code') }} 3 projects</a></li>
+      <li><a href="#lesson-{{ lessons[-1].id }}">{{ icon('trophy') }} 1 capstone</a></li>
+      <li>{{ icon('check-circle') }} {{ course_prerequisite }}</li>
+    </ul>
+    <a class="btn btn-primary" href="#lesson-{{ lessons[0].id }}">{{ icon('arrow-right') }} Start Learning</a>
+    </div></div>
+    <img class="python-course-art" src="{{ url_for('static', filename='images/docodive-library-books.webp') }}" width="705" height="541" alt="">
+  </header>
+
+  <div class="python-contents-header">
+    <button class="btn btn-outline-primary course-nav-toggle" type="button" aria-expanded="false" aria-controls="courseNav">
+      {{ icon('book') }} <span data-course-toggle-label>Show Course Content</span>
+    </button>
+    <a class="python-mobile-resources" href="#courseResources">{{ icon('book') }} Progress and resources</a>
+  </div>
+
+  <div class="course-layout">
+    <nav id="courseNav" class="course-nav" aria-labelledby="python-contents-title">
+      <h2 id="python-contents-title">Course Content</h2>
+      {% for lesson in lessons %}
+      <a href="#lesson-{{ lesson.id }}" class="course-nav-link">
+        <span class="nav-num">{{ '%02d'|format(lesson.id) }}</span>
+        <span class="nav-title">{{ lesson.title }}</span>
+        {% if lesson.duration %}<span class="nav-duration">{{ lesson.duration }}</span>{% endif %}
+      </a>
+      {% endfor %}
+      <a href="#{{ projects_id }}" class="course-nav-link">{{ icon('code', 'nav-num') }} <span class="nav-title">{{ level }} Projects</span></a>
+      <button type="button" class="btn btn-outline-secondary python-close-contents" data-close-contents>{{ icon('arrow-up') }} Close course content</button>
+    </nav>
+
+    <div class="python-course-lessons">
+      {% for lesson in lessons %}
+        {% set previous = loop.previtem %}
+        {% set following = loop.nextitem %}
+        {% include 'user/python/_lesson.html' %}
+      {% endfor %}
+      {% block projects %}{% endblock %}
+      {% block next_course %}{% endblock %}
+    </div>
+
+    <aside class="python-course-resources" id="courseResources" aria-label="Course progress and resources" tabindex="-1">
+      <section class="python-course-progress">
+        <h2>{{ icon('chart') }} Your progress</h2>
+        <span data-lesson-progress-label aria-live="polite">0 of {{ lessons|length }} lessons complete</span>
+        <progress data-lesson-progress value="0" max="{{ lessons|length }}" aria-label="{{ level }} lesson progress"></progress>
+        <small data-lesson-storage-note>Self-marked progress in this browser.</small>
+      </section>
+      <section class="python-course-resource-links">
+        <h2>{{ icon('book') }} Resources</h2>
+        <a class="python-rail-practice" href="/learn/python/practice">{{ icon('code') }} Practice exercises</a>
+        <a href="/learn/python#hub-books-title">{{ icon('book') }} Python books</a>
+        <a href="#{{ projects_id }}">{{ icon('layers') }} {{ level }} projects</a>
+      </section>
+    </aside>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

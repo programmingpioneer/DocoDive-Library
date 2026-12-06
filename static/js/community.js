@@ -2,6 +2,9 @@
   'use strict';
   function init() {
     for (const panel of document.querySelectorAll('[data-achievements]')) {
+      const filters = panel.querySelector('[data-achievement-workspace-filters]');
+      const result = panel.querySelector('[data-achievement-results]');
+      if (filters) filters.hidden = false;
       panel.addEventListener('click', event => {
         const button = event.target.closest('[data-achievement-filter]');
         if (!button) return;
@@ -15,6 +18,7 @@
           tab.setAttribute('aria-pressed', String(tab === button));
         }
         panel.querySelector('[data-achievement-empty]').hidden = visible !== 0;
+        if (result) result.textContent = `${visible} ${visible === 1 ? 'milestone' : 'milestones'} shown.`;
       });
     }
     const dialog = document.getElementById('community-share-dialog');

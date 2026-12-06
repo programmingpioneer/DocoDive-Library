@@ -64,11 +64,13 @@ function invalidBookDoesNotOpen(){window.openBookQr('7/../../private?token=secre
 async function sharedActionUsesPopup(){
   const modal=new Element(),previewBody=new Element();modal.id='shared-book-preview';modal.classList={contains:()=>true};modal.querySelector=selector=>selector==='.modal-body'?previewBody:null;modal.append(previewBody);body.append(modal);
   const pending=window.openBookModal(12);requests[0].resolve({ok:true,json:async()=>({title:'A <safe> book',is_logged_in:true,link:'https://private.example.test/file?token=never-read-this'})});await pending;
-  const comment=find('shared-preview-comment');comment.value='My unfinished review';comment.dispatch('input');
+  const originalBody=previewBody.textContent;
+  const reviewLink=find('shared-preview-notice').children.at(-1);
+  assert.equal(reviewLink.href,'/book/12/12#reviews');
   const qr=find('shared-preview-qr'),click=event();qr.onclick(click);
   assert.equal(click.prevented,true);assert.equal(qr.tagName,'button');assert.equal(find('book-qr-dialog').open,true);
   assert.equal(find('book-qr-image').src,'/book/12/qr');assert.equal(location.href,'https://example.test/books');assert.equal(requests.length,1);
-  find('book-qr-close').dispatch('click');assert.equal(comment.value,'My unfinished review');assert.equal(document.activeElement,qr);
+  find('book-qr-close').dispatch('click');assert.equal(previewBody.textContent,originalBody);assert.equal(document.activeElement,qr);
   const oldAction=qr,next=window.openBookModal(99);requests[1].resolve({ok:true,json:async()=>({title:'New book',is_logged_in:true})});await next;oldAction.onclick(event());assert.equal(find('book-qr-dialog').open,false,'An old book action cannot reopen the QR popup');
 }
 (async()=>{await ({popupAndFocus,latestImageOwnsFeedback,failureAndRetry,previewContainerAndBackdrop,invalidBookDoesNotOpen,sharedActionUsesPopup})[process.argv[2]]();console.log(process.argv[2]+' passed');})().catch(error=>{console.error(error);process.exitCode=1});

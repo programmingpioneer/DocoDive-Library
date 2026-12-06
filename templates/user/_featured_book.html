@@ -1,0 +1,19 @@
+{% from 'user/_icons.html' import icon %}
+{% set featured_title = featured_book[1] or 'Untitled book' %}
+{% set featured_path = '/book/' ~ (featured_book[11] if featured_book|length > 11 and featured_book[11] else featured_book[0]) ~ '/' ~ featured_book[0] %}
+<section class="home-featured" aria-label="Book of the Day">
+  <a class="home-book-cover home-featured-cover" href="{{ featured_path }}" aria-label="Open {{ featured_title }}">
+    {% if featured_book[4] and featured_book[4] != 'None' %}<img class="book-of-day-cover" src="{{ featured_book[4] }}" alt="Cover of {{ featured_title }}" width="112" height="154" loading="lazy" data-image-kind="book">{% else %}<span class="home-cover-placeholder featured-book-fallback" aria-hidden="true">{{ icon('book') }}</span>{% endif %}
+  </a>
+  <div class="home-featured-copy">
+    <span class="home-featured-label">{{ icon('crown') }} Book of the Day</span>
+    <h2>{{ featured_title }}</h2>
+    {% if featured_book|length > 6 and featured_book[6] is string and featured_book[6] %}<p>{{ featured_book[6]|striptags|truncate(160) }}</p>{% endif %}
+    <div class="home-featured-meta"><span>{{ icon('user') }} By {{ featured_book[2] or 'Unknown author' }}</span><span>{{ icon('book') }} {{ featured_book[3] or 'Library' }}</span></div>
+  </div>
+  <div class="home-featured-actions">
+    <button class="home-action home-action-primary shared-preview-trigger" type="button" data-book-id="{{ featured_book[0] }}">{{ icon('play') }} Preview</button>
+    <a class="home-action home-action-outline" href="{{ featured_path }}">View Details</a>
+  </div>
+  <span class="home-featured-ribbon" aria-hidden="true">{{ icon('star') }}</span>
+</section>

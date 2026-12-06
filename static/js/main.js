@@ -48,323 +48,280 @@ document.addEventListener('DOMContentLoaded', function () {
   // ================== AUTH MODAL ==================
   window.authModal = null;
   window.pendingRedirectUrl = null;
+  window.switchTab = () => {};
 
-  window.switchTab = function (tab) {
-    try {
-      document.querySelectorAll('.auth-tab').forEach(function (t) { t.classList.remove('active'); });
-      document.querySelectorAll('.auth-form').forEach(function (f) { f.classList.add('d-none'); });
-      document.querySelector('.auth-tab[data-tab="' + tab + '"]').classList.add('active');
-      document.getElementById(tab === 'login' ? 'modalLoginForm' : 'modalSignupForm').classList.remove('d-none');
-    } catch (e) { console.warn('switchTab failed:', e); }
-  };
-
-  window.togglePassword = function (inputId, iconSpan) {
-    try {
-      var input = document.getElementById(inputId);
-      if (!input) return;
-      var icon = iconSpan.querySelector('i');
-      if (input.type === 'password') {
-        input.type = 'text';
-        if (icon) { icon.classList.remove('bi-eye-slash'); icon.classList.add('bi-eye'); }
-        var checkbox = document.getElementById(inputId === 'modalLoginPassword' ? 'modalLoginShowCheckbox' : 'modalSignupShowCheckbox');
-        if (checkbox) checkbox.checked = true;
-      } else {
-        input.type = 'password';
-        if (icon) { icon.classList.remove('bi-eye'); icon.classList.add('bi-eye-slash'); }
-        var checkbox2 = document.getElementById(inputId === 'modalLoginPassword' ? 'modalLoginShowCheckbox' : 'modalSignupShowCheckbox');
-        if (checkbox2) checkbox2.checked = false;
-      }
-    } catch (e) { console.warn('togglePassword failed:', e); }
-  };
-
-  window.togglePasswordCheckbox = function (inputId, eyeIconId, checkbox) {
-    try {
-      var input = document.getElementById(inputId);
-      if (!input) return;
-      var icon = document.getElementById(eyeIconId);
-      if (!icon) return;
-      if (checkbox.checked) {
-        input.type = 'text';
-        icon.classList.remove('bi-eye-slash');
-        icon.classList.add('bi-eye');
-      } else {
-        input.type = 'password';
-        icon.classList.remove('bi-eye');
-        icon.classList.add('bi-eye-slash');
-      }
-    } catch (e) { console.warn('togglePasswordCheckbox failed:', e); }
-  };
-
+  const busyButtons = new WeakMap();
   window.setButtonLoading = function (btn) {
-    if (!btn) return;
-    try { btn.classList.add('btn-loading'); btn.disabled = true; } catch (e) { }
+    if (!btn || btn.disabled) return;
+    const original = btn.getAttribute('aria-busy');
+    const stop = window.DocoDiveBusy?.start(btn);
+    if (!stop) btn.setAttribute('aria-busy', 'true');
+    busyButtons.set(btn, stop || (() => {
+      if (original === null) btn.removeAttribute('aria-busy');
+      else btn.setAttribute('aria-busy', original);
+    }));
+    btn.disabled = true;
   };
 
   window.resetButton = function (btn) {
-    if (!btn) return;
-    try { btn.classList.remove('btn-loading'); btn.disabled = false; } catch (e) { }
+    if (!btn || !busyButtons.has(btn)) return;
+    busyButtons.get(btn)();
+    busyButtons.delete(btn);
+    btn.disabled = false;
   };
 
-  function showModalFlash(msg, type) {
-    try {
-      var flash = document.getElementById('modalFlash');
-      if (!flash) return;
-      flash.innerHTML = '<div class="alert alert-' + type + ' alert-dismissible fade show py-2 small" role="alert">' + window.escapeHTML(msg) + '<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
-    } catch (e) { }
-  }
+  const authModalEl = document.getElementById('authModal');
+  let authTrigger;
+  if (authModalEl && typeof bootstrap !== 'undefined') {
+    window.authModal = new bootstrap.Modal(authModalEl);
+    const titles = {
+      login: ['Welcome back', 'Sign in to your DocoDive library.'],
+      signup: ['Create your account', 'Start with your name, email and password.'],
+      verify: ['Check your email', 'Enter your code to finish creating your account.']
+    };
+    const title = document.getElementById('authModalTitle');
+    const description = document.getElementById('authModalDescription');
+    const controls = authModalEl.querySelector('.auth-tabs');
+    const tabs = [...controls.querySelectorAll('[data-tab]')];
+    const forms = [...authModalEl.querySelectorAll('form[data-ajax]')];
+    const body = authModalEl.querySelector('.modal-body');
+    const alternateActions = authModalEl.querySelector('.modal-bottom-links');
+    const status = authModalEl.querySelector('#modalFlash p');
+    const code = document.getElementById('modalOtp');
+    const verifyButton = authModalEl.querySelector('#modalVerifyForm .auth-primary');
+    const emailHint = authModalEl.querySelector('[data-auth-email-hint]');
+    const resend = document.getElementById('modalOtp-resend');
+    const resendLabel = resend.querySelector('[data-auth-resend-label]');
+    const signupPassword = document.getElementById('modalSignupPassword');
+    const signupEmail = document.getElementById('modalEmail');
+    let busy = false;
+    let resumeOnSignup = authModalEl.dataset.authPending === 'true';
+    let resendUntil = 0;
+    let cooldownTimer;
 
-  // Init auth modal (safely)
-  try {
-    var authModalEl = document.getElementById('authModal');
-    if (authModalEl && typeof bootstrap !== 'undefined') {
-      window.authModal = new bootstrap.Modal(authModalEl);
+    function notify(message, kind = 'notice', focus = false) {
+      status.textContent = message;
+      status.dataset.kind = kind;
+      status.hidden = !message;
+      if (message && focus && authModalEl.classList.contains('show')) status.focus();
+    }
 
-      document.querySelectorAll('.auth-tab').forEach(function (tab) {
-        tab.addEventListener('click', function () {
-          window.switchTab(this.dataset.tab);
-        });
+    function focusField() {
+      const visibleForm = forms.find(form => !form.hidden);
+      visibleForm?.querySelector('input:not([type="hidden"])')?.focus();
+    }
+
+    function activate(mode, focus = false) {
+      authModalEl.dataset.authMode = mode;
+      title.textContent = titles[mode][0];
+      description.textContent = titles[mode][1];
+      controls.hidden = alternateActions.hidden = mode === 'verify';
+      forms.forEach(form => { form.hidden = form.dataset.form !== mode; });
+      tabs.forEach(tab => {
+        const active = tab.dataset.tab === mode;
+        tab.classList.toggle('active', active);
+        tab.setAttribute('aria-pressed', String(active));
       });
+      notify('');
+      body.scrollTop = 0;
+      if (focus && authModalEl.classList.contains('show')) focusField();
+    }
 
-      // ================== LOGIN ==================
-      var loginForm = document.getElementById('modalLoginForm');
-      if (loginForm) {
-        loginForm.addEventListener('submit', async function (e) {
-          e.preventDefault();
-          var btn = this.querySelector('button[type="submit"]');
-          window.setButtonLoading(btn);
-          var fd = new FormData(this);
-          try {
-            var res = await fetch('/user/login', {
-              method: 'POST',
-              body: fd,
-              headers: { 'X-Requested-With': 'XMLHttpRequest' }
-            });
-            var data = await res.json();
+    function updateCooldown() {
+      clearTimeout(cooldownTimer);
+      const remaining = Math.max(0, Math.ceil((resendUntil - Date.now()) / 1000));
+      resend.disabled = Boolean(remaining);
+      resendLabel.textContent = remaining ? 'Resend in ' + remaining + 's' : 'Resend code';
+      if (remaining) cooldownTimer = setTimeout(updateCooldown, 1000);
+    }
 
-            if (data.success) {
-              window.authModal.hide();
-              window.location.href = window.pendingRedirectUrl || data.redirect || '/';
-            } else {
-              showModalFlash(data.error || 'Login failed. Please check your email and password.', 'danger');
-              window.resetButton(btn);
-            }
-          } catch (err) {
-            showModalFlash('Server error. Please try again in a moment.', 'danger');
-            window.resetButton(btn);
-            console.error('Login error:', err);
-          }
-        });
+    function updateVerification(data) {
+      if (typeof data.email_hint === 'string') emailHint.textContent = data.email_hint;
+      if (typeof data.sent === 'boolean') verifyButton.disabled = !data.sent;
+      if (typeof data.resend_after === 'number' && Number.isFinite(data.resend_after)) {
+        resendUntil = Date.now() + data.resend_after * 1000;
       }
+      updateCooldown();
+    }
 
-      // ================== SIGNUP ==================
-      var signupForm = document.getElementById('modalSignupForm');
-      if (signupForm) {
-        signupForm.addEventListener('submit', async function (e) {
-          e.preventDefault();
-          var btn = this.querySelector('button[type="submit"]');
-          window.setButtonLoading(btn);
-          var fd = new FormData(this);
-
-          try {
-            var res = await fetch('/user/signup', {
-              method: 'POST',
-              body: fd,
-              headers: { 'X-Requested-With': 'XMLHttpRequest' }
-            });
-            var data = await res.json();
-
-            if (data.success) {
-              window.resetButton(btn);
-              var msg = data.message || 'Account created! Please check your email to verify.';
-              showModalFlash(msg, 'success');
-              // Modal hide mat karo — user ko success dikhe
-            } else {
-              showModalFlash(data.error || 'Signup failed. Please try again.', 'danger');
-              window.resetButton(btn);
-            }
-          } catch (err) {
-            showModalFlash('Server error. Please try again in a moment.', 'danger');
-            window.resetButton(btn);
-            console.error('Signup error:', err);
-          }
-        });
-      }
-      
-      var modalUsername = document.getElementById('modalUsername');
-      if (modalUsername) {
-        var modalFirstName = document.getElementById('modalFirstName');
-        var modalLastName = document.getElementById('modalLastName');
-
-        var usernameFeedback = modalUsername.closest('.mb-3')
-          ? modalUsername.closest('.mb-3').querySelector('.feedback')
-          : null;
-
-        var usernameSuggestions = modalUsername.closest('.mb-3')
-          ? modalUsername.closest('.mb-3').querySelector('.username-suggestions')
-          : null;
-
-        var usernameTimer;
-        var lastAutoProposed = '';
-
-        function clearUsernameFeedback() {
-          if (usernameFeedback) usernameFeedback.textContent = '';
-          if (usernameSuggestions) usernameSuggestions.innerHTML = '';
-          modalUsername.classList.remove('is-valid', 'is-invalid');
-        }
-
-        function renderUsernameSuggestions(list) {
-          if (!usernameSuggestions) return;
-          usernameSuggestions.innerHTML = '';
-          (list || []).forEach(function (suggestion) {
-            var chip = document.createElement('button');
-            chip.type = 'button';
-            chip.className = 'btn btn-sm btn-outline-primary rounded-pill px-2 py-1';
-            chip.textContent = suggestion;
-            chip.addEventListener('click', function () {
-              lastAutoProposed = suggestion;
-              modalUsername.value = suggestion;
-              modalUsername.dispatchEvent(new Event('input', { bubbles: true }));
-            });
-            usernameSuggestions.appendChild(chip);
-          });
-        }
-
-        function proposeUsernameFromName() {
-          var fn = modalFirstName ? modalFirstName.value.trim() : '';
-          var ln = modalLastName ? modalLastName.value.trim() : '';
-          if (!fn && !ln) return;
-
-          var current = modalUsername.value.trim();
-          if (current && current !== lastAutoProposed) return;
-
-          var candidate = (fn + ln).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20);
-          if (!candidate || candidate.length < 3) return;
-
-          fetch('/api/check-availability?field=username&value=' + encodeURIComponent(candidate) +
-                '&first_name=' + encodeURIComponent(fn) +
-                '&last_name=' + encodeURIComponent(ln))
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-              if (data.error) return;
-
-              var chosen = candidate;
-              if (data.exists || data.reserved) {
-                chosen = (data.suggestions && data.suggestions.length)
-                  ? data.suggestions[0]
-                  : candidate + Math.floor(100 + Math.random() * 900);
-              }
-
-              lastAutoProposed = chosen;
-              modalUsername.value = chosen;
-              modalUsername.dispatchEvent(new Event('input', { bubbles: true }));
-            })
-            .catch(function () {});
-        }
-
-        [modalFirstName, modalLastName].forEach(function (el) {
-          if (!el) return;
-          el.addEventListener('input', proposeUsernameFromName);
-        });
-
-        modalUsername.addEventListener('input', function () {
-          clearTimeout(usernameTimer);
-          var val = this.value.trim();
-
-          if (val.length < 3) {
-            clearUsernameFeedback();
-            return;
-          }
-
-          usernameTimer = setTimeout(function () {
-            var fn = modalFirstName ? modalFirstName.value.trim() : '';
-            var ln = modalLastName ? modalLastName.value.trim() : '';
-
-            fetch(
-              '/api/check-availability?field=username&value=' +
-              encodeURIComponent(val) +
-              '&first_name=' + encodeURIComponent(fn) +
-              '&last_name=' + encodeURIComponent(ln)
-            )
-              .then(function (r) { return r.json(); })
-              .then(function (data) {
-                if (data.error) {
-                  clearUsernameFeedback();
-                  return;
-                }
-
-                modalUsername.classList.remove('is-valid', 'is-invalid');
-                if (usernameFeedback) usernameFeedback.textContent = '';
-                if (usernameSuggestions) usernameSuggestions.innerHTML = '';
-
-                if (data.format_error) {
-                  modalUsername.classList.add('is-invalid');
-                  if (usernameFeedback) {
-                    usernameFeedback.textContent = data.message || 'Invalid username format.';
-                    usernameFeedback.className = 'feedback small mt-1 text-danger';
-                  }
-                  return;
-                }
-
-                if (data.simple) {
-                  modalUsername.classList.add('is-invalid');
-                  if (usernameFeedback) {
-                    usernameFeedback.textContent = data.message || 'Username is too simple.';
-                    usernameFeedback.className = 'feedback small mt-1 text-danger';
-                  }
-                  renderUsernameSuggestions(data.suggestions);
-                  return;
-                }
-
-                if (data.reserved || data.exists) {
-                  modalUsername.classList.add('is-invalid');
-                  if (usernameFeedback) {
-                    usernameFeedback.textContent = data.message || 'Username is not available.';
-                    usernameFeedback.className = 'feedback small mt-1 text-danger';
-                  }
-                  renderUsernameSuggestions(data.suggestions);
-                  return;
-                }
-
-                modalUsername.classList.add('is-valid');
-                if (usernameFeedback) {
-                  usernameFeedback.textContent = '✓ Username is available!';
-                  usernameFeedback.className = 'feedback small mt-1 text-success';
-                }
-              })
-              .catch(function () {
-                clearUsernameFeedback();
-              });
-          }, 100);
-        });
-
-        // First/last name badalne par bhi recheck ho
-        [modalFirstName, modalLastName].forEach(function (el) {
-          if (!el) return;
-          el.addEventListener('input', function () {
-            if (modalUsername.value.trim().length >= 3) {
-              modalUsername.dispatchEvent(new Event('input'));
-            }
-          });
-        });
+    function localDestination(value, fallback) {
+      if (!value) return fallback;
+      try {
+        const url = new URL(value, location.origin);
+        return url.origin === location.origin ? url.pathname + url.search + url.hash : fallback;
+      } catch (_) {
+        return fallback;
       }
     }
-  } catch (e) { console.warn('Auth modal init failed:', e); }
+
+    window.switchTab = async (mode, focus = false) => {
+      if (busy || (mode !== 'login' && mode !== 'signup')) return;
+      if (mode !== 'signup' || !resumeOnSignup) {
+        activate(mode, focus);
+        return;
+      }
+      busy = true;
+      const tab = tabs.find(item => item.dataset.tab === 'signup');
+      window.setButtonLoading(tab);
+      try {
+        const response = await fetch('/user/signup/verify', {
+          headers: {'X-Requested-With': 'XMLHttpRequest'}
+        });
+        const data = await response.json();
+        if (response.ok && data.step === 'verify') {
+          activate('verify', true);
+          updateVerification(data);
+          if (!data.sent) notify('Use Resend code to request a verification email.');
+        } else if (data.step === 'signup') {
+          resumeOnSignup = false;
+          activate('signup', focus);
+          if (data.error) notify(data.error, 'error');
+        } else if (response.ok && data.step === 'complete') {
+          location.assign(localDestination(data.redirect, '/'));
+        } else {
+          notify(data.error || 'We could not reopen signup. Please try again.', 'error', true);
+        }
+      } catch (_) {
+        notify('We could not reopen signup. Please try again.', 'error', true);
+      } finally {
+        window.resetButton(tab);
+        busy = false;
+      }
+    };
+
+    tabs.forEach(tab => tab.addEventListener('click', () => window.switchTab(tab.dataset.tab)));
+    authModalEl.querySelectorAll('[data-modal-auth-switch]').forEach(link => {
+      link.addEventListener('click', event => {
+        if (event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        window.switchTab(link.dataset.modalAuthSwitch, true);
+      });
+    });
+    code.addEventListener('input', () => code.removeAttribute('aria-invalid'));
+    const viewport = window.visualViewport;
+    function fitAuthViewport() {
+      if (!viewport || viewport.scale > 1) {
+        authModalEl.style.removeProperty('--auth-viewport');
+        return;
+      }
+      authModalEl.style.setProperty('--auth-viewport', viewport.height + 'px');
+    }
+    authModalEl.addEventListener('show.bs.modal', () => {
+      fitAuthViewport();
+      viewport?.addEventListener('resize', fitAuthViewport);
+    });
+    authModalEl.addEventListener('shown.bs.modal', focusField);
+    authModalEl.addEventListener('hidden.bs.modal', () => {
+      viewport?.removeEventListener('resize', fitAuthViewport);
+      authTrigger?.focus();
+      authTrigger = null;
+    });
+
+    forms.forEach(form => {
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const button = event.submitter || form.querySelector('button[type="submit"]');
+        if (busy || button.disabled) return;
+        const mode = form.dataset.form;
+        const action = button.dataset.authOtpAction || mode;
+        const endpoint = button.getAttribute('formaction') || form.action;
+        const payload = new FormData(form);
+        if (action === 'resend' || action === 'change-email') payload.delete('code');
+        busy = true;
+        notify('');
+        window.setButtonLoading(button);
+        let data, response;
+        try {
+          response = await fetch(endpoint, {
+            method: 'POST',
+            body: payload,
+            headers: {'X-Requested-With': 'XMLHttpRequest'}
+          });
+          data = await response.json();
+        } catch (_) {
+          notify('We could not complete the request. Please try again.', 'error', true);
+          return;
+        } finally {
+          window.resetButton(button);
+          busy = false;
+        }
+
+        if (mode === 'verify' && data.step === 'login') {
+          resumeOnSignup = false;
+          const loginEmail = document.getElementById('modalLoginEmail');
+          if (signupEmail.value) loginEmail.value = signupEmail.value;
+          activate('login', true);
+          if (data.error) notify(data.error, 'error');
+          return;
+        }
+        if (data.restart || (mode === 'verify' && data.step === 'signup') ||
+            (response.ok && data.success && action === 'change-email')) {
+          resumeOnSignup = false;
+          resendUntil = 0;
+          updateCooldown();
+          code.value = '';
+          code.removeAttribute('aria-invalid');
+          activate('signup');
+          if (authModalEl.classList.contains('show')) signupEmail.focus();
+          if (data.error) notify(data.error, 'error');
+          return;
+        }
+        if (data.step === 'verify' || (mode === 'verify' && data.resend_after !== undefined)) {
+          resumeOnSignup = true;
+          if (authModalEl.dataset.authMode !== 'verify') {
+            signupPassword.value = '';
+            signupPassword.dispatchEvent(new Event('input'));
+            signupPassword.dispatchEvent(new Event('auth-hide-password'));
+            code.removeAttribute('aria-invalid');
+            activate('verify', true);
+          }
+          updateVerification(data);
+        }
+        if (response.ok && data.success) {
+          if (action === 'resend') {
+            code.value = '';
+            code.removeAttribute('aria-invalid');
+            notify(data.message || 'If this address can be registered, a new code is on its way.');
+            if (authModalEl.classList.contains('show')) code.focus();
+          } else if ((mode !== 'signup' || data.step === 'complete') && data.redirect) {
+            const next = localDestination(data.redirect, '/');
+            const destination = mode === 'login' ? localDestination(window.pendingRedirectUrl, next) : next;
+            authModalEl.querySelectorAll('input[name="password"]').forEach(input => { input.value = ''; });
+            window.authModal.hide();
+            location.assign(destination);
+          }
+          return;
+        }
+
+        const invalidCode = action === 'verify' && response.status === 400;
+        notify(data.error || 'We could not complete the request. Please try again.', 'error', !invalidCode);
+        if (invalidCode) {
+          code.setAttribute('aria-invalid', 'true');
+          if (authModalEl.classList.contains('show')) {
+            code.focus();
+            code.select();
+          }
+        }
+      });
+    });
+  }
 
   window.showAuthModal = function (redirectUrl) {
     window.pendingRedirectUrl = redirectUrl || window.location.href;
-    if (window.authModal) window.authModal.show();
+    if (!window.authModal) {
+      window.location.assign('/user/login');
+      return;
+    }
+    authTrigger = document.activeElement;
+    window.authModal.show();
   };
-
-  // ================== GLOBAL FORM LOADING ==================
-  try {
-    document.addEventListener('submit', function (e) {
-      var form = e.target;
-      if (form.hasAttribute('data-ajax')) return;
-      var btn = form.querySelector('button[type="submit"], input[type="submit"]');
-      if (btn) window.setButtonLoading(btn);
+  document.querySelectorAll('[data-open-auth-modal]').forEach(link => {
+    link.addEventListener('click', event => {
+      if (!window.authModal || event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      window.showAuthModal(window.location.href);
     });
-  } catch (e) { }
-
+  });
   // ================== SERVICE WORKER ==================
   try {
     if ('serviceWorker' in navigator) {

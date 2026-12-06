@@ -2,29 +2,39 @@
 
 import secrets
 import hmac
+from contextlib import nullcontext
 from datetime import datetime, timedelta
-from html import escape
+from email_design import build_account_email
+from mysql.connector.errors import ProgrammingError
 from studio_auth import AuthError
 
 GRACE = timedelta(days=15)
 RETENTION = timedelta(days=30)
 
-
-def mail_html(title, paragraphs):
+def deletion_visibility(now):
     return (
-        '<div style="background:#eef2ff;padding:32px;font-family:Arial,sans-serif"><div style="max-width:580px;margin:auto;background:#fff;padding:32px;border-radius:20px"><p style="font-weight:bold;color:#4f46e5">DOCODIVE · YOUR ACCOUNT</p><h1 style="font-size:26px">'
-        + escape(title)
-        + "</h1>"
-        + "".join(
-            '<p style="line-height:1.7;color:#334155">' + escape(str(p)) + "</p>"
-            for p in paragraphs
-        )
-        + '<p style="color:#64748b">Your learning journey matters to us.</p></div></div>'
+        "(status IN ('requested','approved') OR (status='deleted' AND retention_until>%s) "
+        "OR (status IN ('restored','cancelled') AND requested_at>=%s))",
+        (now, now - RETENTION),
     )
 
 
+def remove_deletion_audit(cur, condition, args):
+    try:
+        cur.execute("DELETE FROM support_workflow_events WHERE subject_kind='deletion' AND " + condition, args)
+    except ProgrammingError as error:
+        # Older installations can still expire legacy records before the audit table exists.
+        if error.errno != 1146 or "support_workflow_events" not in str(error):
+            raise
+
+
+def mail_html(title, paragraphs):
+    return build_account_email(title, paragraphs)["html"]
+
+
 class AccountLifecycle:
-    def __init__(self, store, send_mail, logger, protected, clock=None):
+    def __init__(self, store, send_mail, logger, protected, clock=None, digest_recipient=None,
+                 deletion_schema_check=None):
         self.store, self.send_mail, self.logger, self.protected = (
             store,
             send_mail,
@@ -32,8 +42,13 @@ class AccountLifecycle:
             protected,
         )
         self.clock = clock or datetime.utcnow
+        self.digest_recipient = digest_recipient
+        self.deletion_schema_check = deletion_schema_check
 
     def enqueue(self, cur, key, uid, email, title, paragraphs):
+        self.enqueue_message(cur, key, uid, email, title, '\n\n'.join(map(str, paragraphs)), mail_html(title, paragraphs))
+
+    def enqueue_message(self, cur, key, uid, email, subject, body, html):
         now = self.clock()
         cur.execute(
             "INSERT IGNORE INTO lifecycle_mail (event_key,user_id,recipient,subject,body,html,created_at,next_attempt) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
@@ -41,9 +56,9 @@ class AccountLifecycle:
                 key,
                 uid,
                 email,
-                title,
-                "\n\n".join(map(str, paragraphs)),
-                mail_html(title, paragraphs),
+                subject,
+                body,
+                html,
                 now,
                 now,
             ),
@@ -51,7 +66,7 @@ class AccountLifecycle:
 
     def welcome(self, uid):
         with self.store.transaction() as cur:
-            cur.execute("SELECT username,email FROM users WHERE id=%s", (uid,))
+            cur.execute("SELECT username,email FROM users WHERE id=%s AND verified=1", (uid,))
             row = cur.fetchone()
             if row:
                 self.enqueue(
@@ -117,9 +132,9 @@ class AccountLifecycle:
         )
         cur.execute("DELETE FROM admin_login_sessions WHERE user_id=%s", (uid,))
 
-    def request_deletion(self, uid, reason):
+    def request_deletion(self, uid, reason, *, cursor=None):
         reason = reason.strip()
-        if not 10 <= len(reason) <= 2000:
+        if not 10 <= len(reason) <= 2000 or "\x00" in reason:
             raise AuthError("Please enter a reason of 10–2,000 characters.")
         if self.protected(uid):
             raise AuthError(
@@ -127,9 +142,9 @@ class AccountLifecycle:
                 403,
             )
         now, rid = self.clock(), secrets.token_hex(16)
-        with self.store.transaction() as cur:
+        with (nullcontext(cursor) if cursor is not None else self.store.transaction()) as cur:
             cur.execute(
-                "SELECT status FROM account_deletions WHERE user_id=%s FOR UPDATE",
+                "SELECT status,request_id FROM account_deletions WHERE user_id=%s FOR UPDATE",
                 (uid,),
             )
             existing = cur.fetchone()
@@ -143,7 +158,9 @@ class AccountLifecycle:
             if not user:
                 raise AuthError("Account not found.", 404)
             name = (" ".join(str(v or "") for v in user[2:4])).strip() or user[0]
-            cur.execute("DELETE FROM account_deletions WHERE user_id=%s", (uid,))
+            if existing:
+                remove_deletion_audit(cur, "subject_id=%s", (existing[1],))
+                cur.execute("DELETE FROM account_deletions WHERE user_id=%s", (uid,))
             cur.execute(
                 "INSERT INTO account_deletions (request_id,user_id,username,display_name,email,reason,status,requested_at,deadline) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (
@@ -195,6 +212,13 @@ class AccountLifecycle:
             )
         return rid
 
+    def deletion_receipt(self, rid):
+        visible, args = deletion_visibility(self.clock())
+        return self.store.query(
+            "SELECT status,requested_at,deadline,deleted_at FROM account_deletions WHERE request_id=%s AND " + visible,
+            (rid, *args), one=True,
+        )
+
     def on_login(self, uid, password_hash=None):
         now = self.clock()
         with self.store.transaction() as cur:
@@ -240,24 +264,38 @@ class AccountLifecycle:
             version = cur.fetchone()
             return version[0] if version else 0
 
-    def decide(self, rid, admin_id, approve):
+    def decide(self, rid, admin_id, approve, *, expected=None, authorize=None):
+        status = "approved" if approve else "cancelled"
         with self.store.transaction() as cur:
+            if authorize is not None and not authorize(cur):
+                raise AuthError("Studio access is required.", 403)
             cur.execute(
                 "SELECT user_id,status,email,display_name FROM account_deletions WHERE request_id=%s FOR UPDATE",
                 (rid,),
             )
             row = cur.fetchone()
-            if not row or row[1] not in ("requested", "approved"):
+            if row and row[1] == status:
+                return False
+            if not row or row[1] not in ("requested", "approved") or (expected is not None and row[1] != expected):
                 raise AuthError("This request is no longer pending.", 409)
             if approve and self.protected(row[0]):
                 raise AuthError(
                     "Administrator accounts cannot be deleted while their role is active.",
                     403,
                 )
-            status = "approved" if approve else "cancelled"
+            now = self.clock()
+            if approve:
+                cur.execute(
+                    "UPDATE account_deletions SET status=%s,approved_by=%s,approved_at=%s WHERE request_id=%s",
+                    (status, admin_id, now, rid),
+                )
+            else:
+                cur.execute("UPDATE account_deletions SET status=%s WHERE request_id=%s", (status, rid))
             cur.execute(
-                "UPDATE account_deletions SET status=%s,approved_by=%s,approved_at=%s WHERE request_id=%s",
-                (status, admin_id, self.clock(), rid),
+                "INSERT INTO support_workflow_events "
+                "(id,subject_kind,subject_id,revision,action,actor_id,note,created_at) "
+                "VALUES (%s,'deletion',%s,NULL,%s,%s,'',%s)",
+                (secrets.token_hex(16), rid, "approve" if approve else "cancel", admin_id, now),
             )
             if not approve:
                 self.enqueue(
@@ -271,6 +309,7 @@ class AccountLifecycle:
                         "The administrator cancelled your deletion request. You can sign in again.",
                     ],
                 )
+        return True
 
     def delete_due(self, limit=50):
         now = self.clock()
@@ -278,6 +317,8 @@ class AccountLifecycle:
             "SELECT request_id FROM account_deletions WHERE status=%s AND deadline<=%s ORDER BY deadline LIMIT %s",
             ("approved", now, limit),
         )
+        if rows and self.deletion_schema_check is not None:
+            self.deletion_schema_check(self.store)
         deleted = 0
         for (rid,) in rows:
             with self.store.transaction() as cur:
@@ -317,6 +358,11 @@ class AccountLifecycle:
         return deleted
 
     def _delete_user_rows(self, cur, uid):
+        cur.execute(
+            "UPDATE reviews SET like_count=GREATEST(0,like_count-1) WHERE id IN "
+            "(SELECT review_id FROM review_likes WHERE user_id=%s)",
+            (uid,),
+        )
         cur.execute(
             "DELETE FROM review_likes WHERE user_id=%s OR review_id IN (SELECT id FROM reviews WHERE user_id=%s)",
             (uid, uid),
@@ -368,6 +414,12 @@ class AccountLifecycle:
     def purge(self):
         now = self.clock()
         with self.store.transaction() as cur:
+            remove_deletion_audit(
+                cur, "subject_id IN "
+                "(SELECT request_id FROM account_deletions WHERE retention_until<=%s "
+                "OR (status IN ('restored','cancelled') AND requested_at<%s))",
+                (now, now - RETENTION),
+            )
             cur.execute(
                 "DELETE FROM lifecycle_mail WHERE user_id IN (SELECT user_id FROM account_deletions WHERE retention_until<=%s)",
                 (now,),
@@ -393,11 +445,17 @@ class AccountLifecycle:
                 (now - timedelta(days=2),),
             )
 
-    def deliver_mail(self, limit=20):
+    def deliver_mail(self, limit=20, *, event_key=None):
         now = self.clock()
+        event_filter = ' AND event_key=%s' if event_key else ''
+        args = (now, now, event_key, limit) if event_key else (now, now, limit)
         rows = self.store.query(
-            "SELECT event_key FROM lifecycle_mail WHERE sent_at IS NULL AND next_attempt<=%s AND (lease_until IS NULL OR lease_until<%s) ORDER BY created_at LIMIT %s",
-            (now, now, limit),
+            "SELECT event_key FROM lifecycle_mail WHERE sent_at IS NULL AND next_attempt<=%s "
+            "AND (lease_until IS NULL OR lease_until<%s) "
+            "AND (event_key NOT LIKE 'welcome:%' OR EXISTS "
+            "(SELECT 1 FROM users WHERE users.id=lifecycle_mail.user_id AND verified=1))"
+            + event_filter + " ORDER BY created_at LIMIT %s",
+            args,
         )
         for (key,) in rows:
             with self.store.transaction() as cur:
@@ -412,6 +470,11 @@ class AccountLifecycle:
                     "UPDATE lifecycle_mail SET lease_until=%s WHERE event_key=%s",
                     (now + timedelta(minutes=2), key),
                 )
+            if key.startswith('admin-digest:') and self.digest_recipient and not self.digest_recipient(row[0]):
+                with self.store.transaction() as cur:
+                    cur.execute('UPDATE lifecycle_mail SET next_attempt=%s,lease_until=NULL WHERE event_key=%s',
+                                (now + timedelta(days=90), key))
+                continue
             try:
                 sent = self.send_mail(row[1], row[0], row[2], html_body=row[3])
             except Exception:

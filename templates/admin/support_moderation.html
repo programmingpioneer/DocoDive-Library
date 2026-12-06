@@ -1,0 +1,96 @@
+{% extends 'admin/admin_base.html' %}
+{% block title %}Moderation audit · DocoDive Studio{% endblock %}
+{% block content %}
+{% set endpoint = 'admin.support_moderation' %}
+{% set history_kind = history_kind|default('') %}
+{% set delivery = delivery|default('') %}
+{% set mail_states = {'sent':'Sent', 'pending':'Awaiting delivery', 'none':'No email queued'} %}
+{% macro mail_state(sent_at, queued) -%}
+  {{ mail_states['sent' if sent_at else ('pending' if queued else 'none')] }}
+{%- endmacro %}
+<header class="studio-section-heading ticket-heading">
+  <div><h1>{{ icon('shield') }} Moderation audit</h1><p>Review recorded removals and look up community content by ID.</p></div>
+  <a class="btn btn-secondary" href="{{ url_for('admin.support_tickets') }}">{{ icon('inbox') }} Escalated issues</a>
+</header>
+
+{% if detail %}
+  {% set reference, content_kind, record_id, actor, stamp, reason, sent_at, queued = detail %}
+  <section class="studio-panel moderation-record" aria-labelledby="audit-record-title">
+    <div class="studio-section-heading">
+      <h2 id="audit-record-title" tabindex="-1">{{ icon('info') }} Removal detail</h2>
+      <a class="btn btn-secondary" href="{{ url_for(endpoint, history_kind=history_kind or none, delivery=delivery or none) }}#audit-history">{{ icon('arrow-left') }} Back to history</a>
+    </div>
+    <dl class="studio-detail-list">
+      <div><dt>Reference</dt><dd>{{ reference }}</dd></div>
+      <div><dt>Record</dt><dd>{{ removal_targets.get(content_kind, ['', '', content_kind])[2]|capitalize }} #{{ record_id }}</dd></div>
+      <div><dt>Action</dt><dd>Removed</dd></div>
+      <div><dt>Recorded by</dt><dd>Staff #{{ actor }}</dd></div>
+      <div><dt>Recorded (UTC)</dt><dd>{{ stamp }}</dd></div>
+      <div><dt>Author email</dt><dd>{{ mail_state(sent_at, queued) }}{% if sent_at %} · {{ sent_at }} UTC{% endif %}</dd></div>
+    </dl>
+    <h3>Reason shared with the reader</h3>
+    <p class="workflow-prose">{{ reason }}</p>
+  </section>
+{% endif %}
+
+<div class="studio-workflow-layout moderation-layout">
+  <section class="studio-panel" aria-labelledby="audit-history">
+    <h2 id="audit-history" tabindex="-1">{{ icon('clock') }} Removal history</h2>
+    <form class="studio-toolbar" action="{{ url_for(endpoint) }}#audit-history" method="get">
+      <div><label for="history-kind">History content type</label><select id="history-kind" name="history_kind" class="form-select">
+        <option value="">All content types</option>
+        {% for key,value in removal_targets.items() %}<option value="{{ key }}"{% if key==history_kind %} selected{% endif %}>{{ value[2]|capitalize }}</option>{% endfor %}
+      </select></div>
+      <div><label for="history-delivery">Email status</label><select id="history-delivery" name="delivery" class="form-select">
+        <option value="">All statuses</option>
+        {% for key,label in mail_states.items() %}<option value="{{ key }}"{% if key==delivery %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></div>
+      <button class="btn btn-primary">{{ icon('filter') }} Apply filters</button>
+      {% if history_kind or delivery %}<a class="btn btn-secondary" href="{{ url_for(endpoint) }}#audit-history">Clear filters</a>{% endif %}
+    </form>
+    {% if history %}
+      <ul class="workflow-records moderation-history">
+        {% for reference,content_kind,record_id,actor,stamp,reason,sent_at,queued in history %}
+        <li>
+          <div>
+            <strong>{{ removal_targets.get(content_kind, ['', '', content_kind])[2]|capitalize }} #{{ record_id }} · Removed</strong>
+            <small>{{ stamp }} UTC · Staff #{{ actor }}</small>
+            <span class="studio-status">{{ mail_state(sent_at, queued) }}</span>
+          </div>
+          <a class="btn btn-secondary"
+             href="{{ url_for(endpoint, reference=reference, history_kind=history_kind or none, delivery=delivery or none) }}#audit-record-title"
+             aria-label="Details for {{ removal_targets.get(content_kind, ['', '', content_kind])[2] }} {{ record_id }}"
+             {% if detail and detail[0]==reference %}aria-current="true"{% endif %}>View details {{ icon('arrow-right') }}</a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% if history|length==30 %}<p class="studio-data-note">Showing the latest 30 matching removals.</p>{% endif %}
+    {% else %}
+      <p class="moderation-empty">{{ 'No removals match these filters.' if history_kind or delivery else 'No removals recorded.' }}</p>
+    {% endif %}
+  </section>
+
+  <section class="studio-panel moderation-lookup" aria-labelledby="moderation-lookup-title">
+    <h2 id="moderation-lookup-title">{{ icon('search') }} Find a community record</h2>
+    <form class="team-form" action="{{ url_for(endpoint) }}#moderation-lookup-title" method="get">
+      <label for="lookup-kind">Content type</label>
+      <select id="lookup-kind" name="kind" class="form-select">
+        {% for key,value in removal_targets.items() %}<option value="{{ key }}"{% if key==kind %} selected{% endif %}>{{ value[2]|capitalize }}</option>{% endfor %}
+      </select>
+      <label>Record ID<input name="target" value="{{ target or '' }}" class="form-control" required inputmode="numeric" pattern="[1-9][0-9]*" maxlength="19"></label>
+      <button class="btn btn-primary">{{ icon('search') }} Look up</button>
+    </form>
+    {% if record %}
+      <div class="workflow-prose">{{ record[1] or 'Rating only' }}</div>
+      <form method="post" action="{{ url_for(endpoint) }}" class="team-form" data-confirm="Permanently remove this record and notify its author?">
+        {% include 'team/_workflow_csrf.html' %}
+        <input type="hidden" name="kind" value="{{ kind }}">
+        <input type="hidden" name="target" value="{{ record[0] }}">
+        <label>Reason shared with the reader<textarea class="form-control" name="reason" required minlength="10" maxlength="1000" rows="3"></textarea></label>
+        <button class="btn btn-danger">{{ icon('trash') }} Remove record</button>
+      </form>
+    {% elif target %}<p class="studio-data-note" role="status">No matching record.</p>{% endif %}
+  </section>
+</div>
+<p><a class="btn btn-secondary" href="{{ url_for('admin.my_replies') }}">{{ icon('edit') }} My Official replies</a></p>
+{% endblock %}

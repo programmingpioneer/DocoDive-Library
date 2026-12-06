@@ -1,0 +1,122 @@
+{% extends 'team/base.html' %}
+{% from 'user/_official_review_reply.html' import verified_tick %}
+{% from 'shared/_navbar_avatar.html' import navbar_avatar %}
+{% set base=url_for('team.my_replies') %}
+{% set filters=filters or {} %}
+{% macro inbox_link() %}<a class="btn btn-secondary" href="{{ url_for('team.inbox') }}">{{ icon('plus') }} New Official reply</a>{% endmacro %}
+{% macro filters_url(kind, page=none, item=none, view=none) -%}
+  {{- url_for('team.my_replies', kind=kind if kind!='all' else none, sort=filters.sort if filters.sort!='newest' else none, q=filters.q or none, start=filters.start, end=filters.end, page=page if page and page>1 else none, item=item, view=view) -}}
+{%- endmacro %}
+{% set list_url=filters_url(filters.kind, data.page if data else filters.page) if filters else base %}
+{% block title %}My Official Replies · DocoDive{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/support-replies.css',v='20261127-s03') }}">{% endblock %}
+{% block drawer_controls %}<button class="studio-icon-button reply-drawer-close" type="button" data-studio-drawer-close aria-label="Close navigation">{{ icon('x') }}</button>{% endblock %}
+{% block sidebar_support %}
+<div class="reply-sidebar-help"><span aria-hidden="true">{{ icon('message') }}</span><strong>Support Center</strong><a class="btn btn-secondary" href="{{ url_for('help_center') }}">Open Help Center {{ icon('external') }}</a></div>
+{% endblock %}
+{% block breadcrumb %}
+<span class="reply-crumb">Official Support {{ icon('chevron-right') }} <strong>My Official Replies</strong></span>
+<a class="reply-mobile-brand" href="{{ url_for('team.dashboard') }}" aria-label="DocoDive Official Support overview"><span class="studio-brand-mark">{{ icon('shield') }}</span><span>DocoDive<small>Official Support</small></span></a>
+{% endblock %}
+{% block header_tools %}
+<form class="reply-header-search" role="search" action="{{ base }}">
+  <label class="visually-hidden" for="reply-header-query">Search My Official Replies</label>
+  <input id="reply-header-query" type="search" name="q" value="{{ filters.q|default('') }}" maxlength="100" placeholder="Search replies, topics or keywords">
+  <button class="studio-icon-button" type="submit" aria-label="Search replies">{{ icon('search') }}</button>
+</form>
+{% endblock %}
+{% block bottom_navigation %}
+<nav class="reply-bottom-nav" aria-label="Support shortcuts">
+  {% for endpoint,label,glyph in [('team.dashboard','Overview','grid'),('team.inbox','Inbox','inbox'),('team.my_replies','Replies','edit'),('team.support_tickets','Tickets','message')] %}
+  <a href="{{ url_for(endpoint) }}"{% if label=='Replies' %} aria-current="page"{% endif %}>{{ icon(glyph) }}{{ label }}</a>
+  {% endfor %}
+  <button type="button" data-studio-menu-toggle aria-controls="studio-sidebar" aria-expanded="false" aria-label="More Support destinations">{{ icon('menu') }}More</button>
+</nav>
+{% endblock %}
+{% block content %}
+<div class="support-replies{% if opened %} reply-opened{% endif %}{% if view %} reply-action-page{% endif %}">
+  <header class="reply-page-heading">
+    <div><span class="reply-heading-icon">{{ icon('edit') }}</span><div><h1>My Official Replies</h1><p>Review and manage the replies you published as DocoDive Official.</p></div></div>
+    {{ inbox_link() }}
+  </header>
+  {% if data and not view %}
+  <section class="reply-banner" aria-labelledby="reply-banner-title">
+    <div><h2 id="reply-banner-title">Manage your Official responses</h2><p>Find your published replies and return to the conversation.</p></div>
+    <div class="reply-banner-art" aria-hidden="true">{{ icon('file') }}<span>{{ icon('check') }}</span></div>
+  </section>
+  <section class="reply-metrics" aria-label="Your recorded replies">
+    {% for value,label,glyph in [(data.summary.all,'Total replies','message'),(data.month,'This month (UTC)','send'),(data.summary.suggestions,'Suggestion replies','lightbulb'),(data.summary.reviews,'Review replies','star')] %}
+    <div><span class="reply-metric-icon">{{ icon(glyph) }}</span><span>{{ label }}</span><strong>{{ value }}</strong></div>
+    {% endfor %}
+  </section>
+  {% endif %}
+  {% if error and not selected %}
+  <section class="studio-panel reply-error">
+    <h2 tabindex="-1" data-reply-focus>Replies unavailable</h2>
+    <p role="alert">{{ error }}</p>
+    {% if draft is not none %}<label for="reply-retained">Your unsaved draft</label><textarea id="reply-retained" class="form-control" rows="5" readonly>{{ draft }}</textarea>{% endif %}
+    <a class="btn btn-secondary" href="{{ list_url }}">{{ icon('arrow-left') }} Back to replies</a>
+    {% if reopen %}<a class="btn btn-secondary" href="{{ filters_url(filters.kind,filters.page,reopen) }}">{{ icon('arrow-right') }} Reopen reply</a>{% endif %}
+    {% if request.method=='GET' and filters and status==503 %}<a class="btn btn-secondary" href="{{ request.full_path }}">{{ icon('refresh') }} Try again</a>{% endif %}
+  </section>
+  {% endif %}
+  <div class="reply-layout">
+    {% if data and not view %}
+    <section class="studio-panel reply-list" aria-labelledby="reply-list-heading">
+      <div class="reply-list-heading"><h2 id="reply-list-heading">{{ icon('file') }} {{ 'All Official replies' if filters.kind=='all' else types[filters.kind] }} <span>({{ data.total }})</span></h2></div>
+      <form class="reply-filter-form" method="get" action="{{ base }}" role="search">
+        <input type="hidden" name="kind" value="{{ filters.kind }}">
+        <div class="reply-search-row">
+          <div><label class="visually-hidden" for="reply-query">Search in my replies</label><input class="form-control" type="search" id="reply-query" name="q" maxlength="100" value="{{ filters.q }}" placeholder="Search in my replies"></div>
+          <button type="submit" class="btn btn-secondary" aria-label="Apply reply search and filters">{{ icon('search') }} <span>Search</span></button>
+        </div>
+        <details id="reply-filter-group"{% if filters.start or filters.end or filters.sort=='oldest' %} open{% endif %}>
+          <summary>{{ icon('filter') }} Filters</summary>
+          <div class="reply-filter-fields">
+            <label>Sort <select name="sort" class="form-select"><option value="newest">Newest first</option><option value="oldest"{% if filters.sort=='oldest' %} selected{% endif %}>Oldest first</option></select></label>
+            <label>From (UTC) <input name="start" type="date" class="form-control" value="{{ filters.start or '' }}"></label>
+            <label>To (UTC) <input name="end" type="date" class="form-control" value="{{ filters.end or '' }}"></label>
+            <a class="btn btn-secondary" href="{{ base }}">Clear filters</a>
+            <button class="btn btn-secondary" type="submit">Apply filters</button>
+          </div>
+        </details>
+      </form>
+      <nav class="reply-tabs" aria-label="Reply type">
+        {% for kind,label in types.items() %}<a href="{{ filters_url(kind) }}"{% if kind==filters.kind %} aria-current="page"{% endif %}>{{ icon({'all':'inbox','suggestions':'lightbulb','reviews':'star','questions':'message'}[kind]) }} {{ label }} ({{ data.summary[kind] }})</a>{% endfor %}
+      </nav>
+      {% if data.rows %}
+      <ul class="reply-records">
+        {% for row in data.rows %}
+        <li class="reply-row" data-type="{{ row.category }}">
+          <a href="{{ filters_url(filters.kind,data.page,row.audit_id) }}#reply-detail-heading"{% if selected and selected.audit_id==row.audit_id %} aria-current="true"{% endif %}>
+            <span class="reply-type-icon">{{ icon(row.icon) }}</span>
+            <span class="reply-row-text"><span class="reply-row-title"><strong>{{ row.title }}</strong><span class="reply-chip">{{ row.label }}</span></span><span class="reply-excerpt">{{ row.body|truncate(120, true, '…') }}</span></span>
+            <time datetime="{{ row.day }}" title="{{ row.stamp }} UTC">{{ row.day }}</time>
+            {{ icon('chevron-right') }}
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      <footer class="reply-pagination"><p>Showing {{ data.first }}–{{ data.last }} of {{ data.total }} replies</p>
+        {% if data.pages>1 %}<nav aria-label="Reply pages">
+          {% if data.page>1 %}<a href="{{ filters_url(filters.kind,data.page-1) }}" aria-label="Previous page">{{ icon('chevron-left') }}</a>{% endif %}
+          {% for page in range([1,data.page-1]|max,[data.pages+1,data.page+2]|min) %}<a href="{{ filters_url(filters.kind,page) }}"{% if page==data.page %} aria-current="page"{% endif %} aria-label="Page {{ page }}">{{ page }}</a>{% endfor %}
+          {% if data.page<data.pages %}<a href="{{ filters_url(filters.kind,data.page+1) }}" aria-label="Next page">{{ icon('chevron-right') }}</a>{% endif %}
+        </nav>{% endif %}
+      </footer>
+      {% else %}
+      <div class="reply-empty"><h3>{{ 'No replies match these filters' if data.summary.all else 'No published replies recorded for you' }}</h3>
+        {% if data.summary.all %}<a class="btn btn-secondary" href="{{ base }}">Clear filters</a>{% else %}{{ inbox_link() }}{% endif %}
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
+    {% if selected %}
+      {% include 'team/_support_reply_detail.html' %}
+    {% elif data and not view %}
+    <aside class="studio-panel reply-detail reply-detail-empty"><h2>Reply Details</h2><p>Select a reply to view the original conversation.</p></aside>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/support-replies.js',v='20261127-s03') }}"></script>{% endblock %}

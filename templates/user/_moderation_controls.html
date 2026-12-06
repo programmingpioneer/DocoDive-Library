@@ -1,0 +1,14 @@
+{% from 'user/_icons.html' import icon %}
+{% macro controls(kind, target, reply=true, remove=false, ticket=false) %}
+<div class="community-mod-actions" aria-label="Moderation actions">
+  {% if reply %}<button class="btn btn-sm btn-outline-primary" type="button" data-community-action="reply" data-kind="{{ kind }}" data-target="{{ target }}">{{ icon('reply') }} Reply as Official</button>{% endif %}
+  {% if remove %}<button class="btn btn-sm btn-outline-danger" type="button" data-community-action="remove" data-kind="{{ kind }}" data-target="{{ target }}">{{ icon('trash') }} Delete</button>{% endif %}
+  {% if ticket %}<button class="btn btn-sm btn-outline-secondary" type="button" data-community-action="request-removal" data-kind="{{ kind }}" data-target="{{ target }}">{{ icon('inbox') }} Request removal</button>{% endif %}
+</div>
+{% endmacro %}
+{% macro own_reply_controls(kind, target) %}
+<div class="community-mod-actions" aria-label="Your Official reply actions">
+  <button class="btn btn-sm btn-outline-primary" type="button" data-community-action="edit-reply" data-kind="{{ kind }}" data-target="{{ target }}">{{ icon('edit') }} Edit reply</button>
+  <button class="btn btn-sm btn-outline-danger" type="button" data-community-action="delete-reply" data-kind="{{ kind }}" data-target="{{ target }}">{{ icon('trash') }} Delete reply</button>
+</div>
+{% endmacro %}

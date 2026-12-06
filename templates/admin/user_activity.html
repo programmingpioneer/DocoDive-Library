@@ -1,1 +1,103 @@
-{% extends 'admin/admin_base.html' %}{% block content %}<a href="{{ url_for('admin.list_users') }}">← All users</a><h1 class="mt-3">{{ user[1] }}</h1><p>{{ user[2] }} · Joined {{ user[3] }} · {{ 'Verified' if user[4] else 'Unverified' }}</p>{% if pending %}<div class="alert alert-warning">Deletion pending. Account editing is disabled.</div>{% else %}<a class="btn btn-outline-primary mb-3" href="{{ url_for('admin.edit_user',user_id=user[0]) }}">Manage profile & role</a>{% endif %}<section class="studio-panel"><h2>Daily activity · latest 90 records</h2><div class="table-responsive"><table class="table"><thead><tr><th>Date</th><th>Page responses</th><th>Reading opens</th><th>Downloads</th><th>Last seen (UTC)</th></tr></thead><tbody>{% for row in rows %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="5">No activity recorded yet.</td></tr>{% endfor %}</tbody></table></div></section>{% endblock %}
+{% extends 'admin/admin_base.html' %}
+{% block title %}Member activity · DocoDive Studio{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/studio-members.css',v='20261125-a05') }}">{% endblock %}
+{% block content %}
+{% from 'user/_official_review_reply.html' import verified_tick %}
+{% set directory_badges=workspace_badges_many([member.id]) if workspace_badges_many is defined else {} %}
+{% set badge=directory_badges.get(member.id|string,{}).badge %}
+<div class="studio-members studio-member-activity">
+  <header class="studio-section-heading studio-members-heading">
+    <div class="studio-activity-heading">
+      <span class="studio-eyebrow">MEMBER ACTIVITY</span>
+      <div class="studio-activity-identity">
+        <span class="studio-member-avatar" aria-hidden="true">{% if member.avatar_url %}<img src="{{ member.avatar_url }}" alt="" width="56" height="56">{% else %}{{ ((member.name or '')|trim or member.username)[:1]|upper }}{% endif %}</span>
+        <div><h1>{{ (member.name or '')|trim or member.username }}{{ verified_tick(badge) }}</h1>
+          <p>@{{ member.username }}</p></div>
+      </div>
+    </div>
+    <div class="studio-actions">
+      <a class="btn btn-secondary" href="{{ url_for('admin.list_users') }}">{{ icon('arrow-left') }} Back to users</a>
+      {% if can_edit %}<a class="btn btn-primary" href="{{ url_for('admin.edit_user',user_id=member.id) }}">{{ icon('edit') }} Manage profile</a>{% endif %}
+    </div>
+  </header>
+
+  <nav class="studio-filter-tabs studio-activity-nav" aria-label="Member activity sections">
+    {% for target,label,glyph in [('member-overview','Overview','grid'),('daily-member-activity','Daily activity','activity'),('member-contributions','Uploads','upload'),('member-account','Account details','user')] %}
+    <a href="#{{ target }}">{{ icon(glyph) }} {{ label }}</a>
+    {% endfor %}
+  </nav>
+
+  <section id="member-overview" class="studio-activity-section" aria-label="Activity overview" tabindex="-1">
+    {% set workspace_metrics=[('Recorded days',rows|length,'calendar','blue'),('Page responses',rows|sum(attribute=1),'eye','purple'),('Reading opens',rows|sum(attribute=2),'book','teal'),('Download links',rows|sum(attribute=3),'download','gold')] %}
+    {% include 'admin/_metric_strip.html' %}
+    <div class="studio-activity-grid">
+      {% set studio_chart_scope='activity' %}
+      {% set studio_chart_user_id=member.id %}
+      {% include 'admin/_page_chart.html' %}
+      <section class="studio-panel studio-retained-summary" aria-labelledby="member-retained-heading">
+        <div class="studio-panel-heading"><h2 id="member-retained-heading">{{ icon('chart') }} Retained records</h2></div>
+        <dl class="studio-detail-list">
+          <div><dt><a href="#member-contributions">{{ icon('upload') }} Book uploads</a></dt><dd>{{ member.uploads }}</dd></div>
+          <div><dt>{{ icon('download') }} Download records</dt><dd>{{ member.downloads }}</dd></div>
+          <div><dt>{{ icon('message') }} Reviews</dt><dd>{{ member.reviews }}</dd></div>
+        </dl>
+        <p class="studio-data-note">Totals reflect the member's retained records. The chart uses its selected period.</p>
+      </section>
+    </div>
+  </section>
+
+  <div class="studio-activity-grid">
+    <section id="daily-member-activity" class="studio-panel studio-activity-section" aria-labelledby="daily-activity-heading" tabindex="-1">
+      <div class="studio-panel-heading"><div><h2 id="daily-activity-heading">{{ icon('activity') }} Daily activity</h2><p>Latest 90 recorded days · UTC</p></div></div>
+      {% if rows %}
+        <div class="studio-member-daily-table">
+          <table class="studio-table"><thead><tr><th scope="col">Date</th><th scope="col">Page<br>responses</th><th scope="col">Reading<br>opens</th><th scope="col">Download<br>links</th><th scope="col" class="studio-member-seen">Last seen (UTC)</th></tr></thead><tbody>
+            {% for date,responses,opens,downloads,seen in rows %}
+            <tr><th scope="row"><time>{{ date }}</time>{% if seen %}<small class="studio-member-seen-inline">Last seen {{ (seen|string)[11:16] }} UTC</small>{% endif %}</th><td>{{ responses }}</td><td>{{ opens }}</td><td>{{ downloads }}</td><td class="studio-member-seen"><time>{{ seen or '—' }}</time></td></tr>
+            {% endfor %}
+          </tbody></table>
+        </div>
+      {% else %}
+        <div class="studio-empty">{{ icon('activity') }}<h3>No activity recorded</h3><p>Recorded actions will appear here when available.</p></div>
+      {% endif %}
+    </section>
+
+    <section id="member-account" class="studio-panel studio-activity-section" aria-labelledby="activity-account-heading" tabindex="-1">
+      <div class="studio-panel-heading"><h2 id="activity-account-heading">{{ icon('user') }} Account details</h2><span class="badge" data-status="{{ 'verified' if member.verified else 'unverified' }}">{{ 'Verified' if member.verified else 'Unverified' }}</span></div>
+      <dl class="studio-detail-list">
+        <div><dt>Email</dt><dd>{{ member.email }}</dd></div>
+        <div><dt>Joined (UTC)</dt><dd>{{ member.created_at or 'Unavailable' }}</dd></div>
+        <div><dt>Username</dt><dd>{{ member.username }}</dd></div>
+        <div><dt>Last recorded activity (UTC)</dt><dd>{{ member.last_seen or 'No recorded activity' }}</dd></div>
+      </dl>
+      {% if lifecycle %}
+        {% set lifecycle_label={'requested':'Awaiting approval','approved':'Scheduled for deletion','cancelled':'Cancelled','restored':'Restored'} %}
+        <div class="studio-member-lifecycle">
+          <h3>{{ icon('shield') }} Account deletion</h3>
+          <dl class="studio-detail-list">
+            <div><dt>Request status</dt><dd>{{ lifecycle_label[lifecycle[1]] }}</dd></div>
+            <div><dt>Requested (UTC)</dt><dd>{{ lifecycle[2] }}</dd></div>
+            {% if lifecycle[3] and pending %}<div><dt>Deadline (UTC)</dt><dd>{{ lifecycle[3] }}</dd></div>{% endif %}
+          </dl>
+          {% if lifecycle[0] %}<a class="btn btn-secondary" href="{{ url_for('admin.pending_deletions',request=lifecycle[0],status=lifecycle[1]) }}">{{ icon('arrow-right') }} View deletion request</a>{% endif %}
+        </div>
+      {% endif %}
+      {% if pending %}<p class="studio-data-note">Account editing is disabled while deletion is pending.</p>{% endif %}
+    </section>
+  </div>
+
+  <section id="member-contributions" class="studio-panel studio-activity-section" aria-labelledby="member-contributions-heading" tabindex="-1">
+    <div class="studio-panel-heading"><div><h2 id="member-contributions-heading">{{ icon('upload') }} Recent book uploads</h2><p>Latest {{ contributions|length }} of {{ member.uploads }} retained uploads</p></div></div>
+    {% if contributions %}
+      <ul class="studio-member-contributions">
+        {% for id,title,created,state in contributions %}
+        <li><a href="{{ url_for('admin.edit_book',book_id=id) }}">{{ icon('book') }} {{ title or 'Untitled book' }}</a><span class="studio-data-note">{{ (created|string)[:10] if created else 'Upload date unavailable' }}</span><span class="studio-status" data-status="{{ state }}">{{ {'approved':'Approved','pending':'Pending review','rejected':'Rejected','other':'Other status'}[state] }}</span></li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <div class="studio-empty">{{ icon('book') }}<h3>No uploads recorded</h3><p>Retained book contributions will appear here.</p></div>
+    {% endif %}
+  </section>
+  <p class="studio-data-note">Recorded actions describe site activity. Download links count initiations.</p>
+</div>
+{% endblock %}

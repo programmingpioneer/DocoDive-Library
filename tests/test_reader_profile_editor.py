@@ -1,14 +1,24 @@
 """Offline reader editor/share contracts, without importing application config."""
 from html.parser import HTMLParser
+from datetime import datetime
+from io import BytesIO
+import hmac
 import json
 from pathlib import Path
+import re
+import secrets
 import shutil
 import subprocess
 import unittest
+from unittest.mock import Mock, patch
 
-from flask import Flask, render_template, session
+from flask import Flask, abort, flash, jsonify, redirect, render_template, request, session, url_for
 from jinja2 import ChoiceLoader, DictLoader, FileSystemLoader
+from account_store import Store
 from community_presentation import achievement_summary
+from studio_auth import AuthError
+from test_account_services import DB
+from test_security_regressions import load_function
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -64,6 +74,53 @@ class ReaderProfileEditorTests(unittest.TestCase):
                 html = self.render_editor(stored)
                 self.assertNotIn('<img src=x', html)
                 self.assertEqual(json.loads(Tags(html).by_id('socialLinksInput')['value']), links)
+
+    def test_profile_save_preserves_legacy_handle_and_rolls_back_failed_commit(self):
+        db = DB()
+        db.raw.executescript("""
+            ALTER TABLE users ADD COLUMN username_changed_at DATETIME;
+            ALTER TABLE users ADD COLUMN bio TEXT;
+            ALTER TABLE users ADD COLUMN social_links TEXT;
+            ALTER TABLE users ADD COLUMN avatar_url TEXT;
+            INSERT INTO users(id,username,email,first_name) VALUES(1,'legacy_reader','owner@example.test','Original');
+            INSERT INTO users(id,username,email,first_name) VALUES(2,'other','other@example.test','Other');
+        """)
+        db.raw.create_function('NOW', 0, lambda: '2026-11-29 00:00:00')
+        app = self.app
+        app.testing = True
+        app.add_url_rule('/user/login', 'user_login', lambda: '')
+        app.extensions['account_store'] = Store(db)
+        storage = Mock(return_value=None)
+        scope = dict(app=app, request=request, session=session, abort=abort, redirect=redirect, url_for=url_for,
+                     render_template=render_template, flash=flash, jsonify=jsonify, mysql=db, datetime=datetime,
+                     AuthError=AuthError, re=re, hmac=hmac, secrets=secrets,
+                     allowed_image_file=lambda filename: filename.endswith('.png'),
+                     upload_to_r2=storage)
+        app.before_request(load_function('csrf_protect', scope))
+        app.add_url_rule('/user/profile/edit', 'edit_profile', load_function('edit_profile', scope), methods=['GET', 'POST'])
+        browser = app.test_client()
+        self.assertEqual(browser.get('/user/profile/edit').status_code, 302)
+        with browser.session_transaction() as reader:
+            reader.update(user_id=1, user_name='legacy_reader', _csrf_token='fixture-csrf')
+        defaults = dict(first_name='Updated', username='legacy_reader', user_id=2)
+        def submit(**fields):
+            return browser.post('/user/profile/edit', data=dict(defaults, _csrf_token='fixture-csrf', **fields),
+                                headers={'X-Requested-With': 'XMLHttpRequest'})
+        self.assertEqual(browser.post('/user/profile/edit', data=defaults).status_code, 403)
+        self.assertEqual(submit(avatar=(BytesIO(b'not an image'), 'avatar.txt')).status_code, 400)
+        storage.assert_not_called()
+        self.assertEqual(submit().status_code, 200)
+        self.assertEqual(db.raw.execute('SELECT first_name FROM users ORDER BY id').fetchall(), [('Updated',), ('Other',)])
+        defaults['username'] = 'newreader'
+        with patch.object(db, 'commit', side_effect=RuntimeError('fixture commit failure')):
+            with self.assertRaisesRegex(RuntimeError, 'fixture commit failure'):
+                submit()
+        unchanged = db.raw.execute('SELECT username, username_changed_at FROM users WHERE id=1').fetchone()
+        self.assertEqual(unchanged, ('legacy_reader', None))
+        with browser.session_transaction() as reader:
+            self.assertEqual(reader['user_name'], 'legacy_reader')
+        self.assertEqual(submit().status_code, 200)
+        self.assertEqual(db.raw.execute('SELECT username FROM users WHERE id=1').fetchone(), ('newreader',))
 
     def test_share_preview_uses_canonical_milestones_and_leaves_unknown_count_unavailable(self):
         with self.app.test_request_context('/'):

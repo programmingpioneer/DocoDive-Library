@@ -34,6 +34,10 @@ class LegalPageTests(unittest.TestCase):
         fixture.setUp()
         app = fixture.app
         register_seo(app, fixture.svc)
+        app.add_url_rule('/books/categories', 'book_categories', lambda: 'categories')
+        app.add_url_rule('/search', 'public_search', lambda: 'search')
+        app.add_url_rule('/recommendations', 'reader_recommendations', lambda: 'recommendations')
+        app.add_url_rule('/user/contributions', 'reader_contributions', lambda: 'contributions')
         app.add_url_rule('/user/settings', 'account_settings', lambda: 'settings')
         app.add_url_rule('/user/account-deletion', 'account_deletion', lambda: 'deletion')
         routes = {'privacy':'/privacy','terms':'/terms','cookies':'/cookies',
@@ -46,6 +50,9 @@ class LegalPageTests(unittest.TestCase):
                 self.assertIn('rel="canonical"', html)
                 self.assertIn('31 October 2026', html)
                 self.assertIn('data-cookie-settings', html)
+                self.assertIn('href="/help">Help Center</a>', html)
+                self.assertIn('id="legal-page-title" tabindex="-1"', html)
+                self.assertIn('href="#legal-page-title">Back to top</a>', html)
                 links = Links()
                 links.feed(html)
                 for href in links.hrefs:

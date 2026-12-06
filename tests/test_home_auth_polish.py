@@ -42,16 +42,18 @@ class HomeAuthPolishTests(unittest.TestCase):
     def setUp(self):
         env = Environment(loader=FileSystemLoader(ROOT / "templates"),
                           autoescape=select_autoescape(["html"]))
+        env.globals['url_for'] = lambda endpoint, filename: f'/{endpoint}/{filename}'
         self.html = env.get_template("user/_auth_modal.html").render(
             session={"_csrf_token": "isolated-csrf"},
             next_url='/books?search_query=<script>alert(1)</script>')
         self.elements = PopupElements(self.html)
 
-    def test_forms_keep_existing_post_routes_and_ajax_hooks(self):
+    def test_forms_keep_native_post_routes_and_ajax_hooks(self):
         for form_id, route, mode, fields in (
             ("modalLoginForm", "/user/login", "login", {"email", "password"}),
             ("modalSignupForm", "/user/signup", "signup",
-             {"first_name", "last_name", "username", "email", "password"}),
+             {"first_name", "last_name", "email", "password"}),
+            ("modalVerifyForm", "/user/signup/verify", "verify", {"code"}),
         ):
             form = self.elements.forms[form_id]
             self.assertEqual(form["attrs"]["action"], route)
@@ -61,21 +63,38 @@ class HomeAuthPolishTests(unittest.TestCase):
             inputs = {field.get("name"): field for field in form["inputs"]}
             self.assertTrue(fields <= inputs.keys())
             self.assertEqual(inputs["_csrf_token"]["value"], "isolated-csrf")
-            self.assertEqual(inputs["next_url"]["value"],
-                             '/books?search_query=<script>alert(1)</script>')
+            if mode == "login":
+                self.assertEqual(inputs["next_url"]["value"],
+                                 '/books?search_query=<script>alert(1)</script>')
             self.assertIn("auth-form", form["attrs"]["class"])
         self.assertNotIn("<script>", self.html)
 
-    def test_existing_password_and_availability_ids_are_kept(self):
-        for field_id in ("modalFirstName", "modalLastName", "modalUsername", "modalEmail",
-                         "modalLoginPassword", "modalSignupPassword",
-                         "modalLoginShowCheckbox", "modalSignupShowCheckbox", "modalFlash"):
+    def test_signup_has_no_username_field_and_password_controls_are_shared(self):
+        fields = self.elements.forms["modalSignupForm"]["inputs"]
+        self.assertNotIn("username", {field.get("name") for field in fields})
+        for field_id in ("modalFirstName", "modalLastName", "modalEmail",
+                         "modalLoginPassword", "modalSignupPassword", "modalFlash"):
             self.assertIn(field_id, self.elements.ids)
         for mode in ("Login", "Signup"):
             password = self.elements.ids[f"modal{mode}Password"][1]
-            checkbox = self.elements.ids[f"modal{mode}ShowCheckbox"][1]
+            toggle = self.elements.ids[f"modal{mode}PasswordToggle"][1]
             self.assertEqual(password["type"], "password")
-            self.assertIn(f"modal{mode}Password", checkbox["onchange"])
+            self.assertEqual(toggle["data-auth-password"], f"modal{mode}Password")
+        self.assertIn("data-auth-strength-text", self.html)
+        self.assertIn("data-auth-suggest", self.html)
+
+    def test_verification_uses_one_labeled_code_input_and_native_recovery_actions(self):
+        form = self.elements.forms["modalVerifyForm"]
+        self.assertIn("hidden", form["attrs"])
+        controls = [field for field in form["inputs"] if field["type"] != "hidden"]
+        self.assertEqual(len(controls), 1)
+        self.assertEqual(controls[0]["autocomplete"], "one-time-code")
+        self.assertEqual(controls[0]["inputmode"], "numeric")
+        self.assertEqual(controls[0]["maxlength"], "6")
+        for action in ("resend", "change-email"):
+            control = self.elements.ids[f"modalOtp-{action}"][1]
+            self.assertEqual(control["formaction"], f"/user/signup/{action}")
+            self.assertIn("formnovalidate", control)
 
     def test_inputs_have_associated_labels_and_password_autocomplete(self):
         labeled = {label["for"] for label in self.elements.labels}
@@ -95,14 +114,15 @@ class HomeAuthPolishTests(unittest.TestCase):
                       "/login/github", "/login/facebook", "/privacy", "/terms",
                       "/data-deletion"):
             self.assertIn(route, links)
-        self.assertIn("switchTab('signup')", links["/user/signup"]["onclick"])
-        self.assertIn("switchTab('login')", links["/user/login"]["onclick"])
+        self.assertEqual(links["/user/signup"]["data-modal-auth-switch"], "signup")
+        self.assertEqual(links["/user/login"]["data-modal-auth-switch"], "login")
 
     def test_close_control_and_icons_do_not_depend_on_icon_font(self):
         self.assertEqual(self.elements.ids["authModal"][1]["aria-labelledby"],
                          "authModalTitle")
         self.assertIn('data-bs-dismiss="modal"', self.html)
-        self.assertIn('aria-label="Close sign in"', self.html)
+        self.assertIn('aria-label="Close account dialog"', self.html)
+        self.assertNotIn('data-bs-keyboard="false"', self.html)
         self.assertGreaterEqual(self.html.count("<svg"), 12)
         self.assertNotIn('class="bi ', self.html)
 

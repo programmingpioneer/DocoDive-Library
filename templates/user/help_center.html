@@ -1,0 +1,57 @@
+{% extends 'user/base.html' %}
+{% block title %}{{ articles[0].title if detail else 'Help Center' }} | DocoDive{% endblock %}
+{% block meta_description %}{% if detail %}Read {{ articles[0].title }} in the DocoDive Help Center.{% else %}Find DocoDive help with signing in, managing your account, using the library and contacting support.{% endif %}{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/legal.css', v='20261115-help') }}">
+{% endblock %}
+{% block content %}
+<div class="legal-page">
+  <div class="legal-shell">
+    {% if detail %}
+    {% set article = articles[0] %}
+    <nav class="legal-breadcrumb" aria-label="Breadcrumb">
+      <a href="{{ url_for('help_center') }}">Help Center</a><span aria-hidden="true">/</span><span aria-current="page">{{ article.title }}</span>
+    </nav>
+    <article class="legal-document" aria-labelledby="help-title">
+      <h1 id="help-title">{{ article.title }}</h1>
+      <p class="legal-small">{{ kinds[article.kind] }}{% if article.published_at %}{% set published_date = (article.published_at|string)[:10] %} · Published <time datetime="{{ published_date }}">{{ published_date }}</time>{% endif %}</p>
+      <div class="help-article-body">{{ article.body }}</div>
+      <div class="legal-document-end"><p><a href="/contact">Contact DocoDive support</a></p><a href="{{ url_for('help_center') }}">All help articles</a></div>
+    </article>
+    {% else %}
+    <header class="legal-header">
+      <h1 id="help-title">Help Center</h1>
+      <p class="legal-introduction mb-0">Find help with your account, library access and reporting a problem.</p>
+    </header>
+    <div class="legal-layout help-center-layout">
+      <aside class="legal-sidebar">
+        <nav class="legal-contents" aria-labelledby="help-tasks-title">
+          <h2 id="help-tasks-title">Common tasks</h2>
+          <ol role="list">
+            <li><a href="/forgot-password">Reset your password</a></li>
+            <li><a href="/user/settings">Manage account settings</a></li>
+            <li><a href="/data-deletion">Request account deletion</a></li>
+            <li><a href="/accessibility#feedback">Report an accessibility barrier</a></li>
+            <li><a href="/contact">Contact DocoDive support</a></li>
+          </ol>
+        </nav>
+      </aside>
+      <section class="legal-document" aria-labelledby="help-articles-title">
+        <h2 id="help-articles-title">Help articles</h2>
+        {% if articles %}
+        <ul class="help-articles">
+          {% for article in articles %}
+          <li><a href="{{ url_for('help_article_public', key=article.id) }}">{{ article.title }}</a> <span class="legal-small">· {{ kinds[article.kind] }}</span></li>
+          {% endfor %}
+        </ul>
+        {% elif articles_unavailable %}
+        <p class="mb-0">Help articles are temporarily unavailable. You can still use the links under Common tasks.</p>
+        {% else %}
+        <p class="mb-0">No help articles have been published yet.</p>
+        {% endif %}
+      </section>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

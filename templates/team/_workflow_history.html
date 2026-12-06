@@ -1,0 +1,3 @@
+<section class="studio-panel"><h2>{{ icon('clock') }} {{ audit_heading }}</h2><ol class="workflow-history">
+{% for revision,action,actor,note,stamp in history %}<li><strong>{{ action|replace('_',' ')|capitalize }}{% if revision %} · Rev. {{ revision }}{% endif %}</strong><small>{{ stamp }} UTC{% if studio %} · Actor #{{ actor }}{% endif %}</small>{% if note %}<div class="workflow-prose">{{ note }}</div>{% endif %}</li>{% else %}<li>No history recorded yet.</li>{% endfor %}
+</ol></section>

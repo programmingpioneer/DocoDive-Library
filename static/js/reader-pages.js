@@ -24,6 +24,7 @@
   });
   const prefs=document.querySelector('[data-reader-preferences]');
   if (!prefs) return;
+  prefs.querySelector('[data-preference-error]')?.focus();
   const summary=prefs.querySelector('[data-preference-summary]'),unsaved=prefs.querySelector('[data-preference-unsaved]');
   const categories=[...prefs.querySelectorAll('[name=favorite_categories]')];
   const notify=prefs.querySelector('[name=notify_new_books]');

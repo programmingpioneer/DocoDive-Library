@@ -1,0 +1,67 @@
+/* Keep subject navigation within the page while allowing its own scrolling. */
+body[data-public-site] .public-category-chips{display:flex;flex-wrap:nowrap!important;gap:var(--spacing-75);width:100%;max-width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior-inline:contain;scrollbar-width:thin;scrollbar-color:var(--ui-line) transparent;padding:var(--spacing-50) var(--spacing-50) var(--spacing-100);scroll-padding-inline:var(--spacing-100)}
+body[data-public-site] .public-category-chips>:is(.lh-chip,.ab-chip){flex:0 0 auto;white-space:nowrap;min-height:44px;font:var(--button-sm);padding:var(--spacing-75) var(--spacing-100);border-radius:var(--radius-lg)}
+body[data-public-site] .public-category-chips:focus-visible,body[data-public-site] .public-category-chips>a:focus-visible{outline:3px solid var(--ui-focus);outline-offset:2px}
+
+/* A consistent mobile discovery strip opens the existing subject dialog. */
+@media(max-width:991px){body[data-public-site] .navbar .mobile-learning-discovery{padding-top:var(--spacing-75)}body[data-public-site] .mobile-learning-discovery strong{font:var(--title-4)}body[data-public-site] .mobile-learning-discovery small{font:var(--caption-5)}body[data-public-site] .mobile-learning-discovery>button:focus-visible{outline:3px solid var(--ui-focus);outline-offset:2px}}
+
+/* Stable columns keep book type icons, wrapping labels and totals aligned. */
+body[data-public-site] #categories .category-icon>.site-icon{width:32px;height:32px}
+body[data-public-site][data-page-home=true] #categories>.row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:var(--spacing-200);margin-inline:0}
+body[data-public-site][data-page-home=true] #categories>.row>div{display:flex;width:auto;max-width:100%;min-width:0;padding:0;margin:0}
+body[data-public-site][data-page-home=true] #categories>.row>div>a{display:flex;width:100%;min-width:0}
+body[data-public-site][data-page-home=true] #categories .category-card{display:grid;grid-template-rows:48px minmax(48px,1fr) auto;align-items:center;justify-items:center;gap:var(--spacing-100);width:100%;min-width:0;height:100%;padding:var(--spacing-200)!important;border:1px solid var(--ui-line)!important;border-radius:var(--radius-xl)!important;background:var(--ui-surface)!important;color:var(--ui-text)}
+body[data-public-site][data-page-home=true] #categories .category-icon{display:grid;place-items:center;width:48px;height:48px;margin:0;color:var(--ui-accent)}
+body[data-public-site][data-page-home=true] #categories .category-icon>i{font-size:var(--text-2xl);color:var(--ui-accent)!important}
+body[data-public-site][data-page-home=true] #categories .category-card h6{font:var(--title-4)!important;max-width:100%;margin:0!important;color:var(--ui-text)!important;text-wrap:balance;overflow-wrap:anywhere}
+body[data-public-site][data-page-home=true] #categories .category-card .badge{font:var(--caption-5)!important;white-space:normal;max-width:100%;margin:0!important;padding:var(--spacing-50) var(--spacing-75);background:var(--ui-surface-alt)!important;color:var(--ui-muted)!important}
+@media(max-width:991px){body[data-public-site][data-page-home=true] #categories>.row{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:575px){body[data-public-site][data-page-home=true] #categories>.row{grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--spacing-75)}body[data-public-site][data-page-home=true] #categories .category-card{padding:var(--spacing-100)!important;gap:var(--spacing-75)}body[data-public-site][data-page-home=true] #categories .category-card h6{font:var(--title-5)!important;min-height:40px}}
+
+/* History paging remains usable at phone widths and follows both themes. */
+body[data-public-site] .upload-history-pagination{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--spacing-200);margin-top:var(--spacing-200);padding-top:var(--spacing-200)}
+body[data-public-site] .upload-history-pagination[hidden]{display:none!important}
+body[data-public-site] .upload-history-range{font:var(--caption-2);color:var(--ui-muted);margin:0}
+body[data-public-site] .upload-history-page-controls{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:var(--spacing-75);max-width:100%}
+body[data-public-site] .upload-history-page-info{font:var(--caption-1);color:var(--ui-text);white-space:nowrap}
+body[data-public-site] .upload-history-page-controls .upload-button{font:var(--button-sm);min-height:44px;padding:var(--spacing-75) var(--spacing-100);border:1px solid var(--ui-line);border-radius:var(--radius-lg);background:var(--ui-surface);color:var(--ui-accent)}
+body[data-public-site] .upload-history-page-controls .upload-button:disabled{opacity:.55;cursor:default}
+body[data-public-site] .upload-history-page-controls .upload-button:not(:disabled):hover{background:var(--ui-surface-alt)}
+body[data-public-site] .upload-history-page-controls .upload-button:not(:disabled):active{transform:translateY(1px)}
+body[data-public-site] .upload-history-page-controls .upload-button:focus-visible{outline:3px solid var(--ui-focus)!important;outline-offset:2px!important}
+@media(max-width:575px){body[data-public-site] .upload-history-pagination{align-items:stretch;flex-direction:column}body[data-public-site] .upload-history-page-controls{justify-content:space-between}body[data-public-site] .upload-history-page-controls .upload-button{font:var(--button-xsm)}}
+
+body[data-public-site] :is(.library-hero,.ab-hero) {
+  background: var(--ui-surface-alt) !important;
+}
+body[data-public-site] .ab-hero::before,
+body[data-public-site] .ab-hero::after { display: none; }
+body[data-public-site] .library-hero h1 {
+  color: var(--ui-text);
+  font: var(--heading-1);
+  text-wrap: balance;
+  letter-spacing: -.04em;
+}
+.library-hero-label {
+  display: inline-flex; align-items: center; gap: var(--spacing-75);
+  margin-bottom: var(--spacing-200); padding: var(--spacing-75) var(--spacing-100);
+  border: 1px solid var(--ui-line); border-radius: var(--radius-lg);
+  color: var(--ui-accent); background: var(--ui-surface); font: var(--caption-1);
+}
+.library-hero-label .site-icon { width: 16px; height: 16px; }
+.library-hero-stat {
+  display: flex; align-items: center; gap: var(--spacing-200);
+  padding: var(--spacing-200); border: 1px solid var(--ui-line);
+  border-radius: var(--radius-xl); background: var(--ui-surface); color: var(--ui-muted);
+}
+.library-stat-icon {
+  display: grid; place-items: center; width: 48px; height: 48px;
+  border-radius: var(--radius-lg); background: var(--ui-surface-soft); color: var(--ui-accent);
+}
+.library-hero-stat strong { display: block; color: var(--ui-text); font: var(--heading-5); font-variant-numeric: tabular-nums; }
+.library-hero-stat div > span { display: block; font: var(--caption-2); }
+body[data-public-site] :is(.featured-book, .learning-directory .learning-resource-card, .home-about-card) {
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--ui-text) 5%, transparent);
+}
+@media(max-width:575px) { body[data-public-site] .library-hero h1 { font: var(--heading-3); } }

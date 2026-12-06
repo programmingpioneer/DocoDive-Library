@@ -1,0 +1,132 @@
+{% extends 'team/_help_shell.html' %}
+{% from 'team/_support_help_fields.html' import article_form with context %}
+{% block title %}Help Content · DocoDive Official Support{% endblock %}
+{% block content %}
+{% set new_url=url_for('team.help_articles',view='new',kind=filters.kind or none) %}
+{% set persistent=dict(q=filters.q or none,kind=filters.kind or none,sort=filters.sort) %}
+<div class="support-help-page support-help-overview">
+  <header class="support-help-heading">
+    <div class="help-heading-text"><span class="help-heading-icon">{{ icon('book') }}</span><div>
+      <h1>Help Content</h1><p>Create help articles and follow their Studio review.</p>
+    </div></div>
+    <div class="help-heading-actions">
+      <a class="btn btn-secondary" href="{{ url_for('help_center') }}">{{ icon('external') }} View Help Center</a>
+      <a class="btn btn-primary" href="{{ new_url }}">{{ icon('plus') }} New article</a>
+    </div>
+  </header>
+  <section class="help-welcome" aria-label="Knowledge base">
+    <div><h2>Build a helpful knowledge base</h2><p>Write guides and answer common questions so readers can get more out of DocoDive.</p></div>
+    <img src="{{ url_for('static',filename='images/docodive-hero-books-alpha.webp') }}" alt="" width="210" height="155">
+  </section>
+  <section class="help-metrics" aria-label="Article totals">
+    {% for state,label,glyph,tone in [('','Articles','book','blue'),('pending','Pending review','clock','gold'),('published','Published','check','green'),('draft','Drafts','edit','purple')] %}
+    <a href="{{ url_for('team.help_articles',state=state or none) }}" data-tone="{{ tone }}">
+      <span class="help-metric-icon">{{ icon(glyph) }}</span><span>{{ label }}</span><strong>{{ counts.get(state,0) }}</strong>
+    </a>
+    {% endfor %}
+  </section>
+  <div class="support-help-grid">
+    <section class="studio-panel help-queue" aria-labelledby="help-queue-heading">
+      <h2 id="help-queue-heading" tabindex="-1" class="visually-hidden">Help articles</h2>
+      <nav class="help-state-tabs" aria-label="Article status">
+        {% for value,label in states.items() %}
+        <a href="{{ url_for('team.help_articles',state=value or none,**persistent) }}"{% if value==filters.state %} aria-current="page"{% endif %}>{{ label }} <span>{{ counts.get(value,0) }}</span></a>
+        {% endfor %}
+      </nav>
+      <form class="help-queue-filter" action="{{ url_for('team.help_articles') }}" method="get">
+        <input type="hidden" name="state" value="{{ filters.state }}">
+        <div class="help-filter-field help-query">
+          <label for="help-query">Search articles</label><input id="help-query" class="form-control" type="search" name="q" value="{{ filters.q }}" maxlength="100" placeholder="Search by title or keyword">
+        </div>
+        <details class="help-filter-options"{% if filters.kind or filters.sort!='updated' %} open{% endif %} data-help-filters>
+          <summary>{{ icon('filter') }} Type and sort</summary>
+          <div class="help-filter-options-fields">
+            <div class="help-filter-field">
+              <label for="help-type">Article type</label><select id="help-type" class="form-select" name="kind"><option value="">All types</option>{% for value,label in kinds.items() %}<option value="{{ value }}"{% if filters.kind==value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+            </div>
+            <div class="help-filter-field">
+              <label for="help-sort">Sort by</label><select id="help-sort" class="form-select" name="sort">{% for value,label in sorts.items() %}<option value="{{ value }}"{% if filters.sort==value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+            </div>
+          </div>
+        </details>
+        <button class="btn btn-secondary" type="submit">{{ icon('filter') }} Apply filters</button>
+      </form>
+      {% if items %}
+      <table class="help-records" role="table" aria-labelledby="help-queue-heading">
+        <thead role="rowgroup"><tr role="row">
+          <th role="columnheader" scope="col">Article</th><th role="columnheader" scope="col">Type</th>
+          <th role="columnheader" scope="col">Status</th><th role="columnheader" scope="col">Author</th>
+          <th role="columnheader" scope="col">Updated (UTC)</th>
+        </tr></thead>
+        <tbody role="rowgroup">
+        {% set glyphs={'faq':'info','guide':'book','instructions':'list','announcement':'message','correction':'edit'} %}
+        {% for row in items %}
+        <tr role="row">
+          <th role="rowheader" scope="row">
+            <span class="help-article-name"><span class="help-row-icon">{{ icon(glyphs.get(row.kind,'book')) }}</span>
+            <span><a href="{{ url_for('team.help_article',key=row.id,revision=row.revision) }}">{{ row.title }}</a>
+              <small>{{ row.summary|truncate(88,true,'…') }}</small></span></span>
+          </th>
+          <td role="cell" data-label="Type">{{ kinds.get(row.kind,row.kind) }}</td>
+          <td role="cell" data-label="Status"><span class="help-state" data-state="{{ row.state }}">{{ 'Live' if row.revision==row.published else ('Draft' if row.state=='draft' else states.get(row.state,row.state|capitalize)) }}</span>
+            <small>Revision {{ row.revision }}</small>{% if row.published and row.published!=row.revision %}<a class="help-live-link" href="{{ url_for('team.help_article',key=row.id,revision=row.published) }}">Live revision {{ row.published }}</a>{% endif %}</td>
+          <td role="cell" data-label="Author">{{ row.author or 'Unavailable' }}</td>
+          <td role="cell" data-label="Updated (UTC)">{{ (row.updated|string)[:10] if row.updated else 'Unavailable' }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="help-empty">{{ icon('book') }}<p>{{ 'No articles match these filters.' if filters.q or filters.kind or filters.state else 'No help articles are available yet.' }}</p>
+        <a href="{{ url_for('team.help_articles') if filters.q or filters.kind or filters.state else new_url }}">{{ 'Clear filters' if filters.q or filters.kind or filters.state else 'Write an article' }}</a>
+      </div>
+      {% endif %}
+      <div class="help-pagination"><span>{% if total %}Showing {{ first }}–{{ last }} of {{ total }}{% else %}0 articles{% endif %}</span>
+      {% if pages>1 %}
+        <nav aria-label="Article pages">
+          {% if page>1 %}<a aria-label="Previous page" href="{{ url_for('team.help_articles',page=page-1,state=filters.state or none,**persistent) }}">{{ icon('arrow-left') }}</a>{% endif %}
+          {% for number in range([1,page-2]|max,([pages,page+2]|min)+1) %}
+          <a href="{{ url_for('team.help_articles',page=number,state=filters.state or none,**persistent) }}"{% if number==page %} aria-current="page"{% endif %} aria-label="Page {{ number }}">{{ number }}</a>
+          {% endfor %}
+          {% if page<pages %}<a aria-label="Next page" href="{{ url_for('team.help_articles',page=page+1,state=filters.state or none,**persistent) }}">{{ icon('arrow-right') }}</a>{% endif %}
+        </nav>
+      {% endif %}</div>
+      <a class="btn btn-primary help-mobile-create" href="{{ new_url }}">{{ icon('plus') }} New article</a>
+    </section>
+    <aside class="help-sidebar-panels">
+      <section class="studio-panel help-quick-create" id="new-draft" aria-labelledby="help-quick-create-title">
+        <h2 id="help-quick-create-title">{{ icon('edit') }} Create new article</h2>
+        {{ article_form(new_key,kinds,{'kind':filters.kind or 'faq'},true,compact=true) }}
+      </section>
+      <section class="studio-panel help-quick-links" aria-labelledby="help-quick-actions">
+        <h2 id="help-quick-actions">{{ icon('bolt') }} Quick actions</h2>
+        <a href="{{ url_for('team.help_articles',state='pending') }}">{{ icon('clock') }} Review pending articles <span>{{ counts.pending }}</span></a>
+        <a href="{{ url_for('team.help_articles',state='published') }}">{{ icon('book') }} View published articles <span>{{ counts.published }}</span></a>
+        <a href="{{ url_for('help_center') }}">{{ icon('external') }} Open Help Center</a>
+      </section>
+    </aside>
+  </div>
+  <div class="help-insights">
+    <section class="studio-panel team-trend" aria-labelledby="help-activity">
+      <h2 id="help-activity">{{ icon('chart') }} Your review activity</h2>
+      <p class="studio-data-note">Recorded submissions and publications in the last 30 UTC days.</p>
+      {% if article_activity.submit or article_activity.publish %}
+      <div class="team-trend-plot" data-team-trend hidden><svg role="img" aria-label="Daily submissions and publications. Open exact records for values." viewBox="0 0 600 180"></svg></div>
+      <details class="studio-chart-data"><summary>View exact records</summary>
+      {% for key,label,series in [('submit','Submissions','suggestions'),('publish','Publications','replies')] %}
+        <div data-team-series="{{ series }}"><table class="table"><caption>{{ label }}</caption><thead><tr><th scope="col">UTC day</th><th scope="col">Count</th></tr></thead>
+        <tbody>{% for day,value in article_activity[key] %}<tr><th scope="row">{{ day }}</th><td>{{ value }}</td></tr>{% else %}<tr><td colspan="2">No records</td></tr>{% endfor %}</tbody></table></div>
+      {% endfor %}
+      </details>
+      {% else %}<p class="studio-data-note">No submissions or publications recorded in this period.</p>{% endif %}
+    </section>
+    <section class="studio-panel" aria-labelledby="help-categories">
+      <h2 id="help-categories">{{ icon('layers') }} Help article types</h2>
+      <div class="help-type-links">
+      {% for key,label in kinds.items() %}<a href="{{ url_for('team.help_articles',kind=key) }}">{{ icon('book') }}<strong>{{ label }}</strong><span>{{ kind_counts.get(key,0) }} {{ 'article' if kind_counts.get(key,0)==1 else 'articles' }}</span></a>{% endfor %}
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}{{ super() }}<script src="{{ url_for('static',filename='js/support-trend.js',v='20261114-master') }}" defer></script>{% endblock %}

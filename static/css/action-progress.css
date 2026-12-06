@@ -1,0 +1,38 @@
+:where(button, a, input[type="submit"])[aria-busy="true"] {
+  cursor: progress;
+}
+
+:where(button, a)[aria-busy="true"]:where(:not(:has(.spinner-border, .spinner-grow)))::after {
+  content: "";
+  display: inline-block;
+  flex: 0 0 auto;
+  width: .9em;
+  height: .9em;
+  margin-inline-start: .45em;
+  border: .12em solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  box-sizing: border-box;
+  vertical-align: -.1em;
+  animation: action-progress-spin .7s linear infinite;
+}
+
+@keyframes action-progress-spin {
+  to { transform: rotate(1turn); }
+}
+
+:where(.book-action, .book-detail-actions > .btn, .shared-preview-actions > .btn, .reader-toolbar > .btn)[aria-busy="true"] > :where(.site-icon, .shared-preview-glyph, .bi) {
+  display: none !important;
+}
+
+:where(.book-action, .book-detail-actions > .btn, .shared-preview-actions > .btn, .reader-toolbar > .btn)[aria-busy="true"]:has(> :is(.site-icon, .shared-preview-glyph, .bi))::after {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  order: -1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(button, a)[aria-busy="true"]::after,
+  :where(button, a)[aria-busy="true"] :is(.spinner-border, .spinner-grow) { animation: none; }
+}

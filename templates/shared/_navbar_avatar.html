@@ -1,0 +1,7 @@
+{% macro navbar_avatar(url, name, public=false) %}
+  {% if url %}
+    <img{% if public %} id="navbarAvatar"{% endif %} class="navbar-identity-avatar" src="{{ url }}" alt="" width="32" height="32" data-image-kind="avatar">
+  {% else %}
+    <span class="navbar-identity-avatar navbar-identity-initials" aria-hidden="true">{{ (name or 'D')[:2]|upper }}</span>
+  {% endif %}
+{% endmacro %}

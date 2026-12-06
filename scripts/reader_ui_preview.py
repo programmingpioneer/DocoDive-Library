@@ -13,7 +13,8 @@ from community_presentation import achievement_summary, rank_leaders
 app.jinja_env.auto_reload = True
 app.config["TEMPLATES_AUTO_RELOAD"] = True
 sample_book = dict(values['book'], title='A practical handbook for programming and reliable systems',
-                   author='A reader with a long display name', avg_rating=4.5, downloaded_at='2026-10-31 12:00')
+                   author='A reader with a long display name', avg_rating=4.5, downloaded_at='2026-10-31 12:00',
+                   added_date='2026-10-22', approved_date='2026-10-24', file_format='PDF', view_count=17)
 samples = [dict(sample_book, id=i, title=t, image_url=cover) for i, t, cover in [
     (4, sample_book['title'], None),
     (5, 'Short title', '/static/images/docoDive-og.jpg'),
@@ -23,6 +24,23 @@ values.update(pdfs=samples, books=samples, recommended_books=samples,
               monthly_users=2, total_books=3, total_categories=1,
               community_counter=community_display_count(2), review_cards=homepage_review_cards([]))
 values.update(related_books=samples, trending_books=samples)
+
+
+def home_context(context):
+    query = request.args.get('search_query', '').strip()
+    query_lower = query.casefold()
+    books = [book for book in samples
+             if query_lower in book['title'].casefold() or query_lower in book['author'].casefold()]
+    featured = samples[1]
+    return dict(
+        context, page=1, search_query=query, category='', author_filter='', lang_filter='',
+        pdfs=books, new_arrivals=samples[::-1], recommended_books=samples,
+        categories=[dict(level='Python', count=len(samples))],
+        featured_book=(featured['id'], featured['title'], featured['author'],
+                       featured['level'], featured['image_url'], None, featured['description'],
+                       None, None, None, None, featured['slug']),
+    )
+
 
 PAGES = {
     'settings':'account_settings','deletion':'account_deletion','profile':'user_profile',
@@ -41,6 +59,13 @@ PAGES = {
 }
 
 
+BOOK_FACTS = dict(page_count=48, display_file_size='812 KiB', file_format='PDF',
+                  original_published_date='2020', edition_published_date='2021-06',
+                  publisher='Fixture Press', isbn='9780140328721', subject='Python practice',
+                  keywords=['Python', 'Testing'],
+                  about_text='A disposable fixture book about writing and testing Python programs.')
+
+
 def page(name):
     if name not in PAGES:
         abort(404)
@@ -49,6 +74,8 @@ def page(name):
     else:
         session.update(user_id=1, user_name='reader_demo', user_display_name='Sample Reader')
     context = dict(values)
+    if name == 'home':
+        context = home_context(context)
     context.update(username='reader_demo', email='reader@example.test', protected=False,
                    code_sent=True, deletion_return='settings', mode='signup' if name=='signup' else 'login',
                    token='preview-token', current_badge=None, unlocked_badges=[],
@@ -92,14 +119,28 @@ def page(name):
                 (3,'Support long discussions without squeezing text','This sample suggestion checks text wrapping, keyboard controls and a much longer discussion on a small screen.',3,None),
             ]]
     state=request.args.get('state')
+    if name=='home' and state in ('featured','featured-broken','featured-missing'):
+        cover=None if state=='featured-missing' else '/static/images/not-a-real-cover.png' if state=='featured-broken' else '/static/images/docoDive-og.jpg'
+        context['featured_book']=(4,sample_book['title'],sample_book['author'],'Python',cover,0,0,None,None,None,None,'synthetic-handbook')
+
     if state == 'expired' and name == 'login':
         flash('Login session expired. Please sign in again.', 'danger')
     if state == 'error' and name in ('login','signup'):
         context['error']='Please check your account details and try again. This is sample feedback only.'
     if state == 'empty':
         context.update(leaderboard=[],feedbacks=[],pdfs=[],trending_books=[],related_books=[],downloads=0,favorites=0,reviews=0,total_downloads=0,total_reviews=0,total_favorites=0,streak=0,longest=0,unlocked_badges=[],achievements=achievement_summary())
+        if name == 'detail':
+            context['reviews'] = []
+        if name == 'home':
+            context.update(featured_book=None, categories=[], recommended_books=[], new_arrivals=[],
+                           total_books=0, total_categories=0)
     if state in ('one','two') and name == 'leaderboard':
         context['leaderboard']=context['leaderboard'][:1 if state=='one' else 2]
+    if state=='ui-stress' and name=='leaderboard':
+        context['leaderboard']=rank_leaders([
+            dict(person,points=180 if i<2 else person['points'],avatar_url='/static/images/synthetic-missing-avatar.png')
+            for i,person in enumerate(context['leaderboard'])
+        ])
     if state == 'visitor' and name == 'profile':
         context['user']=(2,'another_reader','private-address@example.test',1,datetime(2026,10,1),None,'A public profile with private account details hidden.',{},'Another','Reader',None)
     if state == 'official' and name == 'profile':
@@ -121,6 +162,14 @@ def page(name):
             context.update(avg_rating=0,total_reviews=0,breakdown={i:0 for i in range(1,6)},reviews=[])
         if state == 'no-books':
             context['books']=[]
+    if name == 'detail' and state == 'filled':
+        context.update(book={**sample_book, **BOOK_FACTS, 'image_url':'/static/images/docoDive-og.jpg'},
+                       related_books=[*(dict(item, rating_count=2) for item in samples[1:]),
+                                      dict(sample_book, id=8, title='Fixture guide to testing', rating_count=1)],
+                       reviews=[dict(id=1, rating=5, user_id=21, username='sample_reader',
+                                     display_name='Sample Reader', avatar=None,
+                                     created_at=datetime(2026,10,25,9),
+                                     comment='Fixture review for the local book detail preview.')])
     if state == 'guest':
         session.pop('user_id',None)
     if name == 'upload':
@@ -132,7 +181,12 @@ def page(name):
     return render_template('user/'+PAGES[name]+'.html', **context)
 
 
-app.view_functions['home']=lambda:render_template('user/index.html',**dict(values,user_logged_in=bool(session.get('user_id'))))
+def preview_home():
+    return render_template('user/index.html', **home_context(
+        dict(values, user_logged_in=bool(session.get('user_id')))))
+
+
+app.view_functions['home'] = preview_home
 app.add_url_rule('/preview/page/<name>', 'reader_preview_page', page)
 @app.get('/preview/newsletter-welcome')
 def preview_newsletter_welcome():
@@ -198,19 +252,29 @@ def preview_review_book_search():
 app.view_functions['review_book_search']=preview_review_book_search
 def preview_uploads():
     state=session.get('preview_upload_state')
-    if state=='empty':return jsonify([])
     if state=='error':return jsonify(error='Sample upload history is unavailable.'),503
     if state=='unauthorized':return jsonify(error='Unauthorized'),401
-    return jsonify([
+    try:
+        page=int(request.args.get('page','1'))
+    except (TypeError,ValueError):
+        return jsonify(error='Choose a valid upload history page.'),400
+    if page<1:return jsonify(error='Choose a valid upload history page.'),400
+    uploads=[
         dict(id=4,title='A practical handbook for programming and reliable systems',author='A sample author',status='pending',created_at='2026-11-01 08:30:00'),
         dict(id=5,title='Short title',author='Another sample author',status='approved',created_at='2026-10-31 10:00:00'),
         dict(id=6,title='A very long book title that must remain readable without squeezing the status or icons on a small phone',author='A sample author with a longer name',status='rejected',created_at='2026-10-30 14:00:00'),
-    ])
+    ]+[dict(id=i,title='Synthetic upload history book '+str(i),author='A sample author',
+            status=['pending','approved','rejected'][i%3],created_at='2026-10-29 12:00:00') for i in range(7,16)]
+    if state=='empty':uploads=[]
+    total=len(uploads);pages=max(1,(total+4)//5);page=min(page,pages)
+    return jsonify(uploads=uploads[(page-1)*5:page*5],total=total,page=page,pages=pages,per_page=5)
 app.view_functions['user_uploads']=preview_uploads
 app.view_functions['api_book_detail']=lambda book_id:jsonify(dict(
-    next((book for book in samples if book['id']==book_id),sample_book),
+    {**next((book for book in samples if book['id']==book_id),sample_book), **BOOK_FACTS},
     id=book_id,language='English',is_logged_in=bool(session.get('user_id')),is_favorite=False,
-    reviews=[dict(username='sample_reader',rating=5,comment='A synthetic review for preview layout verification.')],
+    image_url='/static/images/docoDive-og.jpg',
+    review_count=5,average_rating=5.0,
+    reviews=[dict(username='sample_reader_'+str(index),rating=5,comment='Synthetic reader feedback '+str(index)+'. The examples make this a useful sample book for learners.') for index in range(1,6)],
     description='A sample book preview. This fixture does not update views, downloads or any real record.'))
 
 def fixture_pdf(book_id, slug=None, attachment=False):

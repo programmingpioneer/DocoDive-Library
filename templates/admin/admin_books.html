@@ -1,7 +1,120 @@
 {% extends 'admin/admin_base.html' %}
+{% block title %}Books · DocoDive Studio{% endblock %}
 {% block content %}
-<div class="studio-section-heading"><div><span class="studio-eyebrow">LIBRARY CATALOGUE</span><h1>Books</h1><p class="text-muted">Every title, its place in the library and its next step.</p></div><a class="btn btn-primary" href="{{ url_for('admin.admin') }}"><i class="bi bi-plus-lg" aria-hidden="true"></i>Upload a book</a></div>
-<div class="studio-stat-grid directory-metrics">{% for label,value,icon,note in [('Catalogue',stats.total,'book','Titles in your collection'),('Categories',stats.categories,'collection','Organised learning topics'),('Awaiting review',stats.pending,'inbox','Submissions needing approval'),('Reading opens',stats.reads,'eye','Recorded online reading opens')] %}<div class="studio-stat"><span>{{ label }}</span><strong>{{ '{:,}'.format(value|int) }}</strong><i class="bi bi-{{ icon }} studio-stat-icon" aria-hidden="true"></i><small>{{ note }}</small></div>{% endfor %}</div>
-<section class="studio-filter-panel" aria-label="Catalogue filters"><form method="get" class="studio-filter-form"><div class="studio-filter-search"><i class="bi bi-search" aria-hidden="true"></i><label for="catalogue-search" class="visually-hidden">Search catalogue</label><input id="catalogue-search" name="q" value="{{ q }}" type="search" maxlength="100" placeholder="Search title, author or category"><button class="btn btn-primary" type="submit">Search</button></div><input type="hidden" name="status" value="{{ status }}"><label class="visually-hidden" for="catalogue-category">Category</label><select class="form-select" name="category" id="catalogue-category"><option value="">All categories</option>{% for id,label in categories %}<option value="{{ id }}" {% if category==id|string %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><label class="visually-hidden" for="catalogue-sort">Sort books</label><select class="form-select" name="sort" id="catalogue-sort">{% for value,label in [('newest','Newest upload'),('oldest','Oldest upload'),('title','Title A–Z'),('reads','Most reading opens')] %}<option value="{{ value }}" {% if sort==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><button class="btn btn-outline-primary" type="submit">Apply</button><a class="btn btn-outline-secondary" href="{{ filter_url(export='csv') }}"><i class="bi bi-download" aria-hidden="true"></i>Export CSV</a></form><nav class="studio-filter-tabs" aria-label="Book status">{% for value,label in [('','All books'),('approved','Approved'),('pending','Pending review'),('rejected','Rejected')] %}<a href="{{ filter_url(status=value) }}" {% if status==value %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}<a class="studio-filter-reset" href="{{ url_for('admin.admin_books_list') }}">Reset filters</a></nav></section>
-<section class="studio-panel p-0"><div class="studio-panel-heading"><div><h2>Your collection</h2><span class="studio-count-badge">{{ total }} matching</span></div><span class="small text-muted">9 books per page</span></div><div class="table-responsive"><table class="table studio-table studio-book-table align-middle mb-0"><thead><tr><th>Book details</th><th>Author</th><th>Reading opens</th><th>Status</th><th>Manage</th></tr></thead><tbody>{% for book in books %}<tr><td><div class="studio-book-cell"><img src="{{ book.image_url or url_for('static',filename='images/docoDive-og.jpg') }}" width="56" height="76" alt="" loading="lazy"><div><span class="studio-category">{{ book.level or 'Uncategorised' }}</span><a class="studio-book-title" href="{{ url_for('book_detail',slug=book.slug or book.id,book_id=book.id) }}">{{ book.title }}</a><time class="small text-muted">{{ book.created_at }}</time></div></div></td><td>{{ book.author or 'Unknown author' }}</td><td><strong>{{ book.reads }}</strong><small>{{ book.downloads }} download links</small></td><td><span class="studio-status {{ 'is-success' if book.status=='approved' else 'is-warning' if book.status=='pending' else 'is-muted' }}">{{ book.status or 'Unknown' }}</span></td><td><div class="studio-actions"><a class="btn btn-outline-primary" href="{{ url_for('admin.edit_book',book_id=book.id) }}"><i class="bi bi-pencil" aria-hidden="true"></i>Edit</a><form class="studio-json" method="post" action="{{ url_for('admin.delete_book',book_id=book.id) }}" data-confirm="Permanently delete this book and its associated records?"><input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}"><button class="btn btn-outline-danger" aria-label="Delete {{ book.title }}"><i class="bi bi-trash" aria-hidden="true"></i></button></form></div></td></tr>{% else %}<tr><td colspan="5"><div class="studio-empty"><i class="bi bi-journal-bookmark" aria-hidden="true"></i><h2>No books match</h2><p>Change your search or add the next title to your collection.</p><a class="btn btn-outline-primary" href="{{ url_for('admin.admin_books_list') }}">Reset filters</a></div></td></tr>{% endfor %}</tbody></table></div><div class="studio-panel-pagination">{% include 'admin/_pagination.html' %}</div></section><p class="studio-data-note">CSV exports include up to 5,000 matching titles. Reading opens and download links are recorded actions, not completed reading time.</p>
+{% set labels = {'':'All books','approved':'Approved','pending':'Pending review','rejected':'Rejected','unknown':'Other'} %}
+{% set subtitles = {'approved':'Books available in the public catalogue.','pending':'Check submissions before they appear in the library.','rejected':'Review titles that were not approved for publication.','unknown':'Legacy records with no recognised publication status.'} %}
+{% set totals = {'':stats.total|default(total),'approved':stats.published|default(0),'pending':stats.pending|default(0),'rejected':stats.rejected|default(0),'unknown':stats.other|default(0)} %}
+{% set removals = removals|default(none) %}
+<header class="studio-section-heading ticket-heading catalogue-heading">
+  <div>
+    <h1>{{ icon('book') }} Books{% if status %} — {{ labels[status] }}{% endif %}</h1>
+    <p>{{ subtitles.get(status,'Search the catalogue, review publication status and manage each title.') }}</p>
+  </div>
+  <div class="studio-actions">
+    <a class="btn btn-secondary" href="{{ filter_url(export='csv',view=none) }}">{{ icon('download') }} Export CSV</a>
+    <a class="btn btn-primary" href="{{ url_for('admin.admin') }}">{{ icon('plus') }} Upload a book</a>
+  </div>
+</header>
+{% set workspace_metrics=[('Catalogue',totals[''],'book','blue'),('Approved',totals.approved,'check','teal'),('Pending review',totals.pending,'inbox','gold'),('Rejected',totals.rejected,'x','purple')] %}
+{% include 'admin/_metric_strip.html' %}
+
+<section class="studio-panel catalogue-filters" aria-labelledby="catalogue-filters-heading">
+  <h2 id="catalogue-filters-heading">{{ icon('filter') }} Find books</h2>
+  <form method="get" class="studio-toolbar" action="{{ url_for('admin.admin_books_list') }}#catalogue-heading">
+    <input type="hidden" name="status" value="{{ status }}">
+    <div class="studio-field studio-field--search"><label for="catalogue-search">Search catalogue</label><input class="form-control" id="catalogue-search" name="q" value="{{ q }}" type="search" maxlength="100" placeholder="Title, author or category"></div>
+    <div class="studio-field"><label for="catalogue-category">Category</label><select class="form-select" name="category" id="catalogue-category"><option value="">All categories</option>{% for id,label in categories %}<option value="{{ id }}"{% if category==id|string %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <div class="studio-field"><label for="catalogue-sort">Sort by</label><select class="form-select" name="sort" id="catalogue-sort">{% for value,label in [('newest','Newest upload'),('oldest','Oldest upload'),('title','Title A–Z'),('reads','Most reading opens')] %}<option value="{{ value }}"{% if sort==value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <button class="btn btn-primary" type="submit">{{ icon('filter') }} Apply filters</button>
+  </form>
+  <nav class="studio-filter-tabs" aria-label="Book status">
+    {% for key,label in labels.items() if key!='unknown' or totals.unknown or status=='unknown' %}
+    <a href="{{ filter_url(status=key,view=none,export=none) }}"{% if status==key %} aria-current="page"{% endif %}>{{ label }} <span class="catalogue-tab-count">{{ totals[key] }}</span></a>
+    {% endfor %}
+    {% if q or category or sort!='newest' %}<a href="{{ url_for('admin.admin_books_list',status=status or none) }}">Reset filters</a>{% endif %}
+  </nav>
+</section>
+
+{% set audit_summary %}
+  {% if removals is not none %}
+  <section class="studio-panel" aria-labelledby="catalogue-removals">
+    <div class="studio-panel-heading">
+      <h2 id="catalogue-removals" tabindex="-1">{{ icon('clock') }} Removal history</h2>
+      <a class="btn btn-secondary" href="{{ filter_url(view=none) }}#catalogue-heading">Back to catalogue</a>
+    </div>
+    <ul class="workflow-history">
+      {% for book_id,actor,reason,stamp in removals %}
+      <li><strong>Book #{{ book_id }} removed</strong><small>Staff #{{ actor }} · {{ stamp }} UTC</small><p class="workflow-prose">{{ reason }}</p></li>
+      {% else %}<li>No removal decisions have been recorded.</li>{% endfor %}
+    </ul>
+    {% if removals|length==30 %}<p class="studio-data-note">Showing the 30 latest recorded removals.</p>{% endif %}
+  </section>
+  {% endif %}
+{% endset %}
+{{ audit_summary }}
+
+<div class="catalogue-layout">
+<section class="studio-panel" aria-labelledby="catalogue-heading">
+  <div class="studio-panel-heading">
+    <div><h2 id="catalogue-heading" tabindex="-1">{{ icon('book') }} Book catalogue</h2><p>{{ total }} matching {{ 'title' if total==1 else 'titles' }}.</p></div>
+  </div>
+  {% if books %}
+  <div class="catalogue-table-wrap">
+    <table class="studio-table catalogue-table" role="table" aria-labelledby="catalogue-heading">
+      <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Book</th><th scope="col" role="columnheader">Author</th><th scope="col" role="columnheader">Activity</th><th scope="col" role="columnheader">Status</th><th scope="col" role="columnheader">Actions</th></tr></thead>
+      <tbody role="rowgroup">
+      {% for book in books %}
+      {% set state_key = 'unknown' if book.status=='other' else book.status %}
+      {% set review_url = url_for('admin.pending_books',book=book.id,status=book.status) %}
+      <tr role="row">
+        <td role="cell" class="catalogue-book"><div class="studio-book-cell">
+          <img src="{{ book.image_url or url_for('static',filename='images/docoDive-og.jpg') }}" width="48" height="64" alt="" loading="lazy" data-image-kind="book">
+          <div><a class="studio-book-title" href="{{ url_for('book_detail',slug=book.slug or book.id,book_id=book.id) if book.status=='approved' else review_url }}">{{ book.title }}</a><span class="studio-category">{{ book.level or 'Uncategorised' }}</span>{% if book.created_at %}<small>{{ book.created_at }} UTC</small>{% endif %}</div>
+        </div></td>
+        <td role="cell" class="catalogue-author">{{ book.author or 'Unknown author' }}</td>
+        <td role="cell" class="catalogue-activity"><span>{{ book.reads }} reading opens</span><small>{{ book.downloads }} download links</small></td>
+        <td role="cell" class="catalogue-status"><span class="studio-status{% if book.status=='approved' %} studio-status--success{% elif book.status=='rejected' %} studio-status--danger{% endif %}" data-status="{{ book.status }}">{{ labels.get(state_key,'Other') }}</span></td>
+        <td role="cell" class="catalogue-actions">
+          <div class="studio-actions">
+            <a class="btn btn-secondary" href="{{ review_url }}" aria-label="{{ 'Review' if book.status=='pending' else 'View details for' }} {{ book.title }}">{{ icon('eye') }} {{ 'Review' if book.status=='pending' else 'Details' }}</a>
+            <a class="btn btn-secondary" href="{{ url_for('admin.edit_book',book_id=book.id) }}" aria-label="Edit {{ book.title }}">{{ icon('edit') }} Edit</a>
+          </div>
+          <details class="catalogue-removal">
+            <summary aria-label="Remove {{ book.title }}">{{ icon('trash') }} Remove</summary>
+            <form class="studio-json team-form" method="post" action="{{ url_for('admin.delete_book',book_id=book.id) }}" data-confirm="Permanently remove “{{ book.title }}” and its associated reviews, comments, favourites and activity records?">
+              {% include 'team/_workflow_csrf.html' %}
+              <label for="removal-reason-{{ book.id }}">Removal reason</label>
+              <textarea id="removal-reason-{{ book.id }}" class="form-control" name="reason" rows="3" required minlength="10" maxlength="1000" aria-describedby="removal-help-{{ book.id }}"></textarea>
+              <p class="studio-data-note" id="removal-help-{{ book.id }}">10–1,000 characters. The reason is kept in the staff audit. Leave out private information.</p>
+              <p class="approval-form-error" data-studio-form-error role="alert" tabindex="-1" hidden></p>
+              <button type="submit" class="btn btn-danger">{{ icon('trash') }} Remove permanently</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="studio-empty"><h3>{{ icon('book') }} No matching books</h3><p>{{ 'Try another search or clear these filters.' if q or category else 'There are no books in this view.' }}</p><a class="btn btn-secondary" href="{{ url_for('admin.admin_books_list') }}">All books</a></div>
+  {% endif %}
+  {% include 'admin/_pagination.html' %}
+</section>
+
+<aside class="catalogue-secondary" aria-label="Catalogue activity and audit">
+  <details class="workspace-insights">
+    <summary>{{ icon('chart') }} Catalogue insights</summary>
+    {% set studio_chart_scope='books' %}{% include 'admin/_page_chart.html' %}
+  </details>
+  <section class="studio-panel">
+    <h2>{{ icon('clock') }} Recent uploads</h2>
+    <ul class="workflow-history">{% for id,title,state in recent|default([]) %}
+      <li><a href="{{ url_for('admin.pending_books',book=id,status=state) }}">{{ title }}</a><small>{{ labels.get(state,'Other') }}</small></li>
+    {% else %}<li>No uploads recorded.</li>{% endfor %}</ul>
+  </section>
+  {% if removals is none %}<a class="btn btn-secondary" href="{{ filter_url(view='removals',page=page) }}#catalogue-removals">{{ icon('shield') }} Removal history</a>{% endif %}
+</aside>
+</div>
+<p class="studio-data-note">CSV exports include up to 5,000 matching titles. Reading opens and download links count recorded actions.</p>
 {% endblock %}

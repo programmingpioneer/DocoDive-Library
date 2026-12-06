@@ -1,0 +1,81 @@
+{% extends ('admin/admin_base.html' if studio else 'team/base.html') %}
+{% from 'admin/_workspace_notices.html' import workspace_notice %}
+{% block title %}{{ preview.title }} · DocoDive{% endblock %}
+{% block content %}
+{% set queue = queue|default(none) %}
+{% set review_error = review_error|default(none) %}
+{% set can_review = studio and preview.revision==item.revision and item.state=='pending' %}
+{% set detail_url = url_for(panel ~ '.help_article',key=item.id,revision=preview.revision,queue=queue) %}
+<header class="studio-section-heading{% if studio %} ticket-heading{% endif %}">
+  <div>
+    <h1 id="review-detail" tabindex="-1"{% if review_error and not can_review %} autofocus aria-describedby="review-error"{% endif %}>{{ icon('book') }} {{ preview.title }}</h1>
+    <p>{{ kinds[preview.kind] }} · Revision {{ preview.revision }} · {{ 'Previously published' if preview.state=='published' and item.published!=preview.revision else preview.state|replace('_',' ')|capitalize }}{% if studio %} · Author #{{ preview.author }}{% endif %}</p>
+  </div>
+  <a class="btn btn-secondary" href="{{ url_for(panel ~ '.help_articles',state=queue) }}#help-queue-heading">{{ icon('arrow-left') }} {{ 'Back to review queue' if queue else 'All articles' }}</a>
+</header>
+{% if review_error and not can_review %}{{ workspace_notice(review_error, 'danger', message_id='review-error') }}{% endif %}
+<div class="{% if studio %}article-detail-layout{% if queue_items is defined %} article-detail-layout--with-queue{% endif %}{% else %}studio-workflow-layout{% endif %}">
+  {% if studio and queue_items is defined %}
+  <aside class="studio-panel article-detail-queue" aria-labelledby="article-side-queue">
+    <h2 id="article-side-queue">{{ icon('inbox') }} {{ queue_states.get(queue,'Review queue') }}</h2>
+    <p class="studio-data-note">Up to 50 revisions in this view.</p>
+    {% with entries=queue_items, selected_article=preview, queue_state=queue %}{% include 'team/_article_queue.html' %}{% endwith %}
+  </aside>
+  {% endif %}
+  <div class="article-detail-content">
+    <section class="studio-panel" aria-labelledby="revision-preview">
+      <div class="studio-panel-heading"><h2 id="revision-preview">{{ icon('eye') }} Preview · Revision {{ preview.revision }}</h2>
+      {% if preview.revision==item.published %}<span class="studio-status studio-status--success">Live revision</span>{% elif preview.revision==item.revision %}<span class="studio-status">Current revision</span>{% else %}<span class="studio-status">Earlier revision</span>{% endif %}</div>
+      <div class="workflow-prose">{{ preview.body }}</div>
+    </section>
+  </div>
+  <section class="studio-panel article-review-actions" aria-labelledby="revision-actions">
+    <h2 id="revision-actions">{{ icon('inbox') }} Review status</h2>
+    <dl class="studio-detail-list">
+      <div><dt>Current revision</dt><dd>{% if preview.revision!=item.revision %}<a href="{{ url_for(panel ~ '.help_article',key=item.id,queue=queue) }}#review-detail">Revision {{ item.revision }}</a>{% else %}{{ item.revision }}{% endif %}</dd></div>
+      <div><dt>Live revision</dt><dd>{% if item.published %}<a href="{{ url_for('help_article_public',key=item.id) }}">Revision {{ item.published }} in Help Center</a>{% else %}None{% endif %}</dd></div>
+      {% if preview.published_at %}<div><dt>Published (UTC)</dt><dd>{{ preview.published_at }}</dd></div>{% elif preview.reviewed %}<div><dt>Reviewed (UTC)</dt><dd>{{ preview.reviewed }}</dd></div>{% endif %}
+    </dl>
+    {% if preview.revision==item.revision %}
+      {% if can_review %}
+      <form class="team-form" method="post" action="{{ detail_url }}" data-confirm="Save this review decision for revision {{ item.revision }}?">
+        {% include 'team/_workflow_csrf.html' %}
+        <input type="hidden" name="revision" value="{{ item.revision }}">
+        {% if review_error %}{{ workspace_notice(review_error, 'danger', message_id='review-error') }}{% endif %}
+        <label for="article-feedback">Review feedback</label>
+        <textarea id="article-feedback" name="note" class="form-control" maxlength="2000" rows="4" aria-describedby="article-feedback-help{% if review_error %} review-error{% endif %}"{% if review_error %} aria-invalid="true" autofocus{% endif %}>{{ feedback|default('') }}</textarea>
+        <p class="studio-data-note" id="article-feedback-help">Include a reason when requesting changes or rejecting a revision.</p>
+        <div class="studio-actions">
+          <button class="btn btn-primary" name="action" value="approve">{{ icon('check') }} Approve revision</button>
+          <button class="btn btn-secondary" name="action" value="request_changes">{{ icon('edit') }} Request changes</button>
+          <button class="btn btn-outline-danger" name="action" value="reject">{{ icon('x') }} Reject revision</button>
+        </div>
+      </form>
+      {% elif studio and item.state=='approved' %}
+      <form method="post" action="{{ detail_url }}" data-confirm="Publish revision {{ item.revision }} to the public Help Center?">
+        {% include 'team/_workflow_csrf.html' %}
+        <input type="hidden" name="revision" value="{{ item.revision }}">
+        <input type="hidden" name="action" value="publish">
+        <button class="btn btn-primary">{{ icon('check') }} Publish revision {{ item.revision }}</button>
+      </form>
+      {% elif not studio and item.state=='draft' %}
+      <form method="post" action="{{ detail_url }}">{% include 'team/_workflow_csrf.html' %}<input type="hidden" name="revision" value="{{ item.revision }}"><input type="hidden" name="action" value="submit"><button class="btn btn-primary">{{ icon('inbox') }} Submit for review</button></form>
+      {% endif %}
+    {% endif %}
+    <details class="article-version-list" open>
+      <summary>Revision history</summary>
+      <ul class="workflow-history">
+        {% for entry in revisions %}
+        <li><a href="{{ url_for(panel ~ '.help_article',key=item.id,revision=entry.revision,queue=queue) }}#review-detail"{% if entry.revision==preview.revision %} aria-current="page"{% endif %}>Revision {{ entry.revision }}</a> · {{ 'Live' if entry.revision==item.published else entry.state|replace('_',' ')|capitalize }}</li>
+        {% endfor %}
+      </ul>
+    </details>
+  </section>
+  {% if studio %}<div class="article-detail-audit">{% set audit_heading='Review history' %}{% include 'team/_workflow_history.html' %}</div>{% endif %}
+</div>
+{% if not studio and item.state in ('draft','changes_requested','rejected','published') and preview.revision==item.revision %}
+<section class="studio-panel"><h2>{{ icon('edit') }} {{ 'Propose an update' if item.published==item.revision else 'Edit draft' }}</h2>
+  <form class="team-form" method="post" action="{{ detail_url }}">{% include 'team/_workflow_csrf.html' %}<input type="hidden" name="revision" value="{{ item.revision }}"><input type="hidden" name="action" value="save">{% include 'team/_article_fields.html' %}<button class="btn btn-secondary">{{ icon('check') }} Save new revision</button></form>
+</section>{% endif %}
+{% if not studio %}{% set audit_heading='Review history' %}{% include 'team/_workflow_history.html' %}{% endif %}
+{% endblock %}

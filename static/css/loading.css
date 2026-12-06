@@ -19,3 +19,29 @@
 #page-loader.page-skeleton.is-active{animation:none;visibility:visible;opacity:1;transition:opacity .16s ease}
 #page-loader.page-skeleton.is-leaving{animation:none;visibility:visible;opacity:0}
 @media(prefers-reduced-motion:reduce){#page-loader.page-skeleton.is-active{transition:none}}
+
+.sk-ranking-podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:16px;margin-bottom:24px}.sk-ranking-podium>div{display:grid;justify-items:center;gap:12px}.sk-ranking-podium .sk-lines{width:80%}.sk-ranking-avatar{width:48px;height:48px;border-radius:50%}.sk-ranking-bar{width:100%;height:var(--rank-height)}.sk-ranking-summary{height:96px;margin-bottom:24px}
+
+.skeleton-card{container-type:inline-size}.sk-book-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}.sk-book-actions .sk-button{width:100%;height:44px}@container(min-width:240px){.sk-book-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.sk-detail .page-skeleton-heading { padding: 0 0 18px; }
+.sk-detail .skeleton-eyebrow { display: none; }
+.sk-detail-meta, .sk-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sk-detail-meta { margin-block: 0 16px; }
+.sk-detail-meta > span { width: 80px; height: 28px; border-radius: 20px; }
+.sk-detail-actions { margin-block: 16px; }
+.sk-detail-actions .sk-button { width: min(105px, 100%); margin: 0; border-radius: 22px; }
+.sk-detail-path { margin-bottom: 20px; }
+.sk-reader { width: min(100%, 1052px); margin: 20px auto; }
+.sk-reader-toolbar { display: flex; align-items: center; gap: 12px; padding: 12px; }
+.sk-reader-toolbar .sk-button { width: 85px; margin: 0; border-radius: 22px; }
+.sk-reader-toolbar .skeleton-title { flex: 1; }
+.sk-reader-view { margin-top: 12px; background: var(--ui-surface-alt); }
+.sk-reader-view .sk-document { width: min(100%, 400px); min-height: min(54dvh, 29rem); margin: 0 auto; }
+@media (max-width: 575px) {
+  .sk-detail-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sk-detail-actions .sk-button { width: 100%; }
+  .sk-reader-toolbar { flex-wrap: wrap; }
+  .sk-reader-toolbar .skeleton-title { flex: 1 0 100%; order: -1; }
+  .sk-reader-toolbar > :last-child { margin-inline-start: auto; }
+}

@@ -16,45 +16,16 @@
     controls.forEach(button=>button.addEventListener('click',()=>apply(root.dataset.bsTheme==='dark'?'light':'dark',true)));
     window.addEventListener('storage',event=>{if(event.key!=='docodive_theme')return;choice=['light','dark'].includes(event.newValue)?event.newValue:'light';root.dataset.themeChoice=choice;apply(choice);});
 
-    const frame=callback=>typeof window.requestAnimationFrame==='function'?window.requestAnimationFrame(callback):callback();
     const loader=document.getElementById('page-loader');
-    const motion=typeof window.matchMedia==='function'?window.matchMedia('(prefers-reduced-motion: reduce)'):null;
-    const now=()=>window.performance?.now?.()??Date.now();
-    let visit=0,readyTimer,hideTimer,failsafe;
-    const clearTimers=()=>{[readyTimer,hideTimer,failsafe].forEach(id=>window.clearTimeout(id));};
-    function hidePage(token){
-      if(token!==visit)return;
-      clearTimers();visit++;
+    function hidePage(){
       if(loader){loader.hidden=true;loader.classList.add('hidden');loader.classList.remove('is-active','is-leaving');}
       root.dataset.siteReady='true';
     }
-    function showOwnPage(reason,settle=true){
-      clearTimers();const token=++visit,started=now();
-      if(!loader){root.dataset.siteReady='true';return;}
-      loader.hidden=false;loader.classList.remove('hidden','is-leaving');loader.classList.add('is-active');
-      loader.dataset.loadTrigger=reason;root.dataset.siteReady='false';
-      // Every document keeps its server-rendered composition, including its cached snapshot.
-      failsafe=window.setTimeout(()=>hidePage(token),4000);
-      if(!settle)return;
-      frame(()=>frame(()=>{
-        if(token!==visit)return;
-        readyTimer=window.setTimeout(()=>{
-          if(token!==visit)return;
-          if(motion?.matches){hidePage(token);return;}
-          loader.classList.add('is-leaving');root.dataset.siteReady='true';
-          hideTimer=window.setTimeout(()=>hidePage(token),160);
-        },Math.max(0,(motion?.matches?0:120)-(now()-started)));
-      }));
-    }
-    showOwnPage('initial');
-    // Do not put the outgoing page's skeleton over links, downloads or canceled forms.
-    window.addEventListener('pagehide',event=>{
-      if(event?.persisted)showOwnPage('leave',false);
-      else hidePage(visit);
-    });
+    // The server-rendered page is ready once deferred initialization runs.
+    hidePage();
     window.addEventListener('pageshow',event=>{
       if(!event?.persisted)return;
-      showOwnPage('restore');
+      hidePage();
       try{
         const saved=window.localStorage.getItem('docodive_theme');
         choice=['light','dark'].includes(saved)?saved:'light';root.dataset.themeChoice=choice;
@@ -75,6 +46,22 @@
     fill(container,options={}){
       if(!container)return ()=>{};
       const shell=document.createElement('div');shell.className='skeleton-fragment';shell.setAttribute('aria-hidden','true');
+      if (options.layout === 'book-preview') {
+        shell.className = 'shared-preview-layout shared-preview-skeleton';
+        shell.innerHTML = `
+          <div class="shared-preview-cover skeleton-block"></div>
+          <div class="shared-preview-content">
+            <span class="skeleton-block skeleton-title"></span>
+            <span class="skeleton-block skeleton-line skeleton-line-short"></span>
+            <div class="shared-preview-meta">${'<span class="skeleton-block"></span>'.repeat(2)}</div>
+            <div class="sk-lines">${'<span class="skeleton-block skeleton-line"></span>'.repeat(3)}</div>
+            <div class="shared-preview-actions">${'<span class="skeleton-block"></span>'.repeat(4)}</div>
+            <div class="shared-preview-reviews"><span class="skeleton-block skeleton-line skeleton-line-short"></span></div>
+          </div>`;
+        container.replaceChildren(shell);
+        container.setAttribute('aria-busy', 'true');
+        return () => container.removeAttribute('aria-busy');
+      }
       const count=Math.min(6,Math.max(1,Number(options.rows)||3));
       for(let i=0;i<count;i++){
         const row=document.createElement('div');row.className='skeleton-row';

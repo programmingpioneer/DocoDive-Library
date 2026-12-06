@@ -1,0 +1,20 @@
+{% extends 'team/base.html' %}
+{% from 'admin/_workspace_notices.html' import workspace_notice %}
+{% block title %}{{ 'Support tickets setup needed' if setup_required else 'New ticket' }} · DocoDive{% endblock %}
+{% block content %}
+<header class="studio-section-heading">
+  <div>
+    <h1 id="new-ticket-title" tabindex="-1"{% if form_error %} autofocus aria-describedby="new-ticket-error"{% endif %}>{{ 'Support tickets setup needed' if setup_required else 'New ticket' }}</h1>
+    <p>Describe the issue so the team can follow up.</p>
+  </div>
+  <a class="btn btn-secondary" href="{{ url_for('team.support_tickets') }}">{{ icon('arrow-left') }} Ticket queue</a>
+</header>
+<section class="studio-panel ticket-create-panel" aria-labelledby="new-ticket-title">
+  {% if setup_required %}
+    {{ workspace_notice('Your changes were not saved. Ask the workspace owner to complete database setup before submitting again.', 'warning', message_id='new-ticket-error') }}
+  {% elif form_error %}
+    {{ workspace_notice(form_error, 'danger', message_id='new-ticket-error') }}
+  {% endif %}
+  {% include 'team/_ticket_create_form.html' %}
+</section>
+{% endblock %}

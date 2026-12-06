@@ -13,23 +13,24 @@ class E{
  set innerHTML(v){throw new Error('Dynamic innerHTML is forbidden');}append(...c){this.children.push(...c);}replaceChildren(...c){this._text='';this.children=[...c];}
  setAttribute(k,v){this.attrs[k]=String(v);}removeAttribute(k){delete this.attrs[k];}getAttribute(k){return this.attrs[k];}focus(){this.focused=true;}click(){this.clicked=true;}cloneNode(){return new E(this.tagName);}setCustomValidity(s){this.validation=s;}get options(){return [{value:'',textContent:'Auto-detect from PDF'},{value:'Python',textContent:'Python'}];}
 }
-const ids='readerUploadPage uploadForm pdf_file cover_image categorySelect choosePdfBtn choosePdfLabel clearPdfBtn chooseCoverBtn removeCoverBtn pdfSelection pdfName pdfSize coverPreview coverThumb coverName coverSize uploadDropzone uploadBtn uploadBtnLabel statusMessage progressCard uploadProgress progressBar progressPercent statSize statSpeed statETA progressStatus pending-uploads-list uploadsListStatus uploadsCount refreshUploadsBtn uploadSummary uploadSummaryFile uploadSummaryCover uploadSummaryCategory uploadRowIcon uploadEmptyIcon uploadErrorIcon'.split(' ');
+const ids='readerUploadPage uploadForm pdf_file cover_image categorySelect choosePdfBtn choosePdfLabel clearPdfBtn chooseCoverBtn removeCoverBtn pdfSelection pdfName pdfSize coverPreview coverThumb coverName coverSize uploadDropzone uploadBtn uploadBtnLabel statusMessage progressCard uploadProgress progressBar progressPercent statSize statSpeed statETA progressStatus pending-uploads-list uploadsListStatus uploadsCount refreshUploadsBtn uploadsPagination uploadsPreviousBtn uploadsNextBtn uploadsPageInfo uploadsRange uploadSummary uploadSummaryFile uploadSummaryCover uploadSummaryCategory uploadRowIcon uploadEmptyIcon uploadErrorIcon'.split(' ');
 const tick=()=>new Promise(r=>setImmediate(r));
+const historyPayload=(uploads,page=1,total=uploads.length)=>({uploads,page,total,pages:Math.max(1,Math.ceil(total/5)),per_page:5});
 async function fixture(){
  const n=Object.fromEntries(ids.map(id=>[id,new E()]));n.pdf_file.type=n.cover_image.type='file';n.categorySelect.selectedOptions=[{textContent:'Auto-detect from PDF'}];
  for(const id of ['uploadRowIcon','uploadEmptyIcon','uploadErrorIcon'])n[id].content={cloneNode:()=>new E('svg')};
  n.uploadForm.reportValidity=()=>n.pdf_file.files.length>0;n.uploadForm.reset=()=>{n.pdf_file.value='';n.cover_image.value='';n.categorySelect.value='';};
- let reply={ok:true,status:200,json:async()=>[{title:'<img src=x onerror=attack()>',author:'A <reader>',status:'approved',created_at:'2026-11-01 12:00:00'}]},fetchCalls=0;
- const requests=[],revoked=[],created=[];
+ let reply={ok:true,status:200,json:async()=>historyPayload([{title:'<img src=x onerror=attack()>',author:'A <reader>',status:'approved',created_at:'2026-11-01 12:00:00'}])},fetchCalls=0;
+ const requests=[],revoked=[],created=[],fetchUrls=[];
  class XHR{constructor(){this.upload={};requests.push(this);}open(method,url){this.method=method;this.url=url;}setRequestHeader(k,v){(this.headers??={})[k]=v;}send(body){this.body=body;}}
  class FD{constructor(){this.pdf=n.pdf_file.files[0];this.cover=n.cover_image.files[0];this.category=n.categorySelect.value;}}
  class U extends URL{}U.createObjectURL=f=>{let u='blob:sample-'+created.length;created.push(u);return u;};U.revokeObjectURL=u=>revoked.push(u);
  const window={addEventListener(){},location:{href:'http://local.test/user/upload'}};
  const document={getElementById:id=>n[id]||null,createElement:tag=>new E(tag),createTextNode:s=>({textContent:String(s)})};
  class DT{constructor(){this.files=[];this.items={add:f=>this.files.push(f)};}}
- const context={window,document,XMLHttpRequest:XHR,FormData:FD,URL:U,DataTransfer:DT,AbortController,Date,Intl,fetch:async()=>{fetchCalls++;if(reply instanceof Error)throw reply;return reply;},console};
+ const context={window,document,XMLHttpRequest:XHR,FormData:FD,URL:U,DataTransfer:DT,AbortController,Date,Intl,fetch:async url=>{fetchCalls++;fetchUrls.push(url);if(reply instanceof Error)throw reply;return reply;},console};
  vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),context);await tick();
- return {n,requests,created,revoked,setReply:r=>reply=r,refresh:async()=>{n.refreshUploadsBtn.fire('click');await tick();},selectPdf:(file)=>{n.pdf_file.files=[file];n.pdf_file.fire('change');},selectCover:file=>{n.cover_image.files=[file];n.cover_image.fire('change');},submit:()=>n.uploadForm.fire('submit'),fetchCalls:()=>fetchCalls};
+ return {n,requests,created,revoked,fetchUrls,setReply:r=>reply=r,refresh:async()=>{n.refreshUploadsBtn.fire('click');await tick();},next:async()=>{n.uploadsNextBtn.fire('click');await tick();},previous:async()=>{n.uploadsPreviousBtn.fire('click');await tick();},selectPdf:(file)=>{n.pdf_file.files=[file];n.pdf_file.fire('change');},selectCover:file=>{n.cover_image.files=[file];n.cover_image.fire('change');},submit:()=>n.uploadForm.fire('submit'),fetchCalls:()=>fetchCalls};
 }
 const pdf=(name='A sample book.pdf',size=1024)=>({name,size,type:'application/pdf'});
 (async()=>{
@@ -50,12 +51,21 @@ const pdf=(name='A sample book.pdf',size=1024)=>({name,size,type:'application/pd
  x.submit();req=x.requests.at(-1);req.status=200;req.responseText=JSON.stringify({message:'not confirmed'});req.onload();assert.equal(x.n.pdf_file.files.length,1);assert.equal(x.n.uploadBtn.disabled,false);
  x.submit();req=x.requests.at(-1);req.status=200;req.responseText=JSON.stringify({success:true,message:'Legacy encoded prefix: Ã¢Å“â€¦'});req.onload();await tick();assert.equal(x.n.pdf_file.files.length,0);assert.equal(x.n.uploadBtn.disabled,false);assert.match(x.n.statusMessage.textContent,/received for review/i);assert.doesNotMatch(x.n.statusMessage.textContent,/Legacy encoded/);
  const rows=x.n['pending-uploads-list'].textContent;x.setReply({ok:false,status:503,json:async()=>({error:'unavailable'})});await x.refresh();assert.equal(x.n['pending-uploads-list'].textContent,rows);assert.equal(x.n.uploadsListStatus.hidden,false);
- x=await fixture();x.setReply({ok:true,status:200,json:async()=>[]});await x.refresh();assert.match(x.n['pending-uploads-list'].textContent,/no.*uploads|first submission|haven.t.*uploaded/i);
+ x=await fixture();x.setReply({ok:true,status:200,json:async()=>historyPayload([])});await x.refresh();assert.match(x.n['pending-uploads-list'].textContent,/no.*uploads|first submission|haven.t.*uploaded/i);assert.equal(x.n.uploadsPagination.hidden,true);
  x.setReply({ok:false,status:401});await x.refresh();assert.match(x.n.uploadsListStatus.textContent,/sign in/i);
  x=await fixture();x.selectPdf(pdf('large.pdf',499*1024*1024));x.selectCover({name:'cover.png',size:2*1024*1024,type:'image/png'});x.submit();assert.equal(x.requests.length,0);assert.match(x.n.statusMessage.textContent,/500/);
- let resolveSlow;x.setReply(new Promise(r=>{resolveSlow=r;}));await x.refresh();x.setReply({ok:true,status:200,json:async()=>[{title:'Newest response',status:'pending'}]});await x.refresh();resolveSlow({ok:true,status:200,json:async()=>[{title:'Stale response',status:'approved'}]});await tick();assert.match(x.n['pending-uploads-list'].textContent,/Newest response/);assert.doesNotMatch(x.n['pending-uploads-list'].textContent,/Stale response/);
+ let resolveSlow;x.setReply(new Promise(r=>{resolveSlow=r;}));await x.refresh();x.setReply({ok:true,status:200,json:async()=>historyPayload([{title:'Newest response',status:'pending'}])});await x.refresh();resolveSlow({ok:true,status:200,json:async()=>historyPayload([{title:'Stale response',status:'approved'}])});await tick();assert.match(x.n['pending-uploads-list'].textContent,/Newest response/);assert.doesNotMatch(x.n['pending-uploads-list'].textContent,/Stale response/);
  x.setReply({ok:false,status:401});await x.refresh();assert.equal(x.n['pending-uploads-list'].textContent,'');
- console.log('23 upload interaction scenarios passed');
+ assert.equal(x.n.uploadsPagination.hidden,true);
+ x=await fixture();const pageRows=page=>Array.from({length:page===3?2:5},(_,i)=>({title:'Page '+page+' book '+i,status:'pending'}));
+ x.setReply({ok:true,status:200,json:async()=>historyPayload(pageRows(1),1,12)});await x.refresh();assert.equal(x.n['pending-uploads-list'].children.length,5);assert.equal(x.n.uploadsPreviousBtn.disabled,true);assert.equal(x.n.uploadsNextBtn.disabled,false);assert.match(x.n.uploadsRange.textContent,/1–5 of 12/);assert.equal(x.n.uploadsCount.textContent,'(12)');
+ x.setReply({ok:true,status:200,json:async()=>historyPayload(pageRows(2),2,12)});await x.next();assert.match(x.fetchUrls.at(-1),/\?page=2$/);assert.equal(x.n.uploadsPageInfo.textContent,'Page 2 of 3');assert.equal(x.n.uploadsPageInfo.getAttribute('aria-current'),'page');
+ x.setReply({ok:false,status:503});await x.next();assert.match(x.n['pending-uploads-list'].textContent,/Page 2 book/);assert.equal(x.n.uploadsPageInfo.textContent,'Page 2 of 3');assert.equal(x.n.uploadsNextBtn.disabled,false);
+ x.setReply({ok:true,status:200,json:async()=>historyPayload(pageRows(2),2,12)});await x.refresh();assert.match(x.fetchUrls.at(-1),/\?page=2$/);
+ let resolvePage;x.setReply(new Promise(r=>{resolvePage=r;}));await x.next();assert.equal(x.n['pending-uploads-list'].getAttribute('aria-busy'),'true');assert.equal(x.n.uploadsNextBtn.disabled,true);assert.equal(x.n.uploadsPreviousBtn.disabled,true);resolvePage({ok:true,status:200,json:async()=>historyPayload(pageRows(3),3,12)});await tick();assert.equal(x.n['pending-uploads-list'].getAttribute('aria-busy'),'false');assert.equal(x.n.uploadsNextBtn.disabled,true);assert.equal(x.n.uploadsPreviousBtn.disabled,false);assert.match(x.n.uploadsRange.textContent,/11–12 of 12/);
+ x.setReply({ok:true,status:200,json:async()=>historyPayload(pageRows(2),2,12)});await x.previous();assert.match(x.fetchUrls.at(-1),/\?page=2$/);
+ x.setReply({ok:true,status:200,json:async()=>({uploads:pageRows(1).concat(pageRows(1)),page:1,total:12,pages:3,per_page:5})});await x.refresh();assert.equal(x.n.uploadsPageInfo.textContent,'Page 2 of 3');assert.equal(x.n.uploadsListStatus.hidden,false);
+ console.log('Upload selection, transfer, paginated history and retry scenarios passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 """
 class UploadControlTests(unittest.TestCase):

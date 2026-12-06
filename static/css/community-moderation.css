@@ -1,0 +1,35 @@
+body[data-public-site] .community-mod-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-75);
+  margin-block: var(--spacing-100);
+}
+body[data-public-site] .community-mod-actions .btn { gap: var(--spacing-50); min-height: 44px; }
+body[data-public-site] .community-mod-actions .site-icon { width: 16px; height: 16px; }
+body[data-public-site] .community-mod-dialog {
+  width: min(calc(100% - 32px), 34rem);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--radius-2xl);
+  padding: var(--spacing-300);
+  color: var(--ui-text);
+  background: var(--ui-surface);
+}
+body[data-public-site] .community-mod-dialog::backdrop { background: var(--ui-backdrop); }
+.community-mod-dialog header, .community-mod-dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-75);
+}
+.community-mod-dialog h2 { margin: 0; font: var(--heading-5); }
+.community-mod-dialog p { margin-block: var(--spacing-100); color: var(--ui-muted); overflow-wrap: anywhere; }
+.community-mod-dialog label { display: block; margin-bottom: var(--spacing-75); font: var(--body-1); }
+.community-mod-dialog textarea { min-height: 7rem; }
+.community-mod-dialog footer { justify-content: flex-end; }
+@media (max-width: 575.98px) {
+  body[data-public-site] .community-mod-dialog { padding: var(--spacing-200); }
+}

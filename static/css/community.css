@@ -61,6 +61,77 @@ a.community-metric:hover{background:var(--ui-surface-soft);border-color:var(--ui
 .display-badge-option input:checked+span strong{color:var(--ui-text)}
 .profile-cover{background:linear-gradient(115deg,var(--ui-primary-hover),var(--ui-primary));position:relative}
 .profile-cover>span{color:var(--ui-on-primary);opacity:.5}
+.profile-page .profile-cover {
+  display: block;
+  height: clamp(112px, 13vw, 168px);
+  padding: 0;
+  overflow: hidden;
+}
+.profile-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right 53%;
+}
+.profile-page .profile-cover > span {
+  position: absolute;
+  inset: 12px auto auto 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 99px;
+  background: #10174bbf;
+  color: white;
+  font-size: .75rem;
+  font-weight: 600;
+  opacity: 1;
+  transform: none;
+}
+.profile-page .profile-cover .site-icon { width: 17px !important; height: 17px !important; }
+.profile-page .profile-header { margin-block-end: 12px; border-color: var(--site-border); box-shadow: var(--site-card-shadow); }
+.profile-page .profile-avatar { border-radius: 50%; }
+.profile-page .profile-avatar-wrap { align-self: flex-start; }
+.profile-page .profile-bio { padding-block: 10px 14px; }
+.profile-page .profile-bio > p { margin-block-end: 8px; }
+.profile-page .community-metrics { gap: 9px; margin-block-end: 14px; }
+.profile-page .community-metric { gap: 3px; padding: 12px; border: 1px solid var(--site-border); box-shadow: var(--site-card-shadow); }
+.profile-page .community-metric .metric-icon { margin-block-end: 3px; }
+.profile-page .profile-content-grid { gap: 12px; }
+.profile-page .profile-about dl { margin-block: 15px 8px; }
+.profile-page .profile-about dl > div { margin-block-end: 13px; }
+.profile-page .profile-mobile-edit { display: none; }
+body[data-public-site] .container.profile-page { padding-block-start: clamp(8px,2vw,24px); }
+.profile-page .community-back-link { margin-block-end: 6px; }
+@media (min-width: 1200px) {
+  .profile-page .profile-milestones .achievement-grid { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; }
+  .profile-page .profile-milestones .achievement-card { padding: 10px; overflow-wrap: anywhere; }
+}
+@media (max-width: 767px) {
+  .profile-page .profile-identity { flex-direction: column; align-items: center; gap: 6px; padding-inline: 10px; }
+  .profile-page .profile-avatar-wrap { align-self: center; }
+  .profile-page .profile-name { padding-top: 0; text-align: center; }
+  .profile-page .profile-verified-name { justify-content: center; }
+  .profile-page .profile-actions { width: min(100%, 300px); justify-content: center; gap: 6px; padding-top: 0; }
+  .profile-page .profile-actions .community-button { flex: 1 1 auto; }
+  .profile-page .profile-bio { padding-inline: 10px; text-align: center; }
+  .profile-page :is(.profile-facts,.profile-social-links) { justify-content: center; gap: 6px 11px; }
+  .profile-page .community-metrics { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; }
+  .profile-page .community-metric { align-items: center; border-radius: 10px; text-align: center; padding: 6px 2px; }
+  .profile-page .community-metric strong { font-size: 1rem; overflow-wrap: anywhere; }
+  .profile-page .community-metric > span:last-of-type { font-size: .66rem; overflow-wrap: anywhere; }
+  .profile-page .profile-milestones .achievement-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+  .profile-page .profile-milestones .achievement-card { padding: 9px; }
+  .profile-page .profile-cover { height: 102px; }
+  .profile-page .profile-identity { position: relative; }
+  .profile-page .profile-actions { position: absolute; inset: 5px 9px auto auto; width: auto; }
+  .profile-page .profile-desktop-edit { display: none; }
+  .profile-page .profile-mobile-edit { display: flex; justify-content: center; width: 100%; margin-block-end: 10px; }
+  body[data-public-site] .profile-page .profile-name h1 { font-size: clamp(1.2rem,5.5vw,1.55rem) !important; }
+  .profile-page .profile-bio { padding-block-start: 4px; }
+  .profile-page .community-metric .metric-icon { width: 30px; height: 30px; }
+}
 .profile-avatar{background:var(--ui-primary);color:var(--ui-on-primary);border-color:var(--ui-surface)}
 .profile-name h1 .site-icon,.profile-facts>span:nth-child(2) .site-icon{color:var(--ui-success)}
 .profile-facts>span:nth-child(3) .site-icon{color:var(--ui-warning)}
@@ -109,3 +180,128 @@ body #community-share-dialog .share-native-button{background:var(--ui-surface-al
 .community-share-dialog .share-summary{scrollbar-width:none}.community-share-dialog .share-summary::-webkit-scrollbar{display:none}
 
 .community-page progress{accent-color:var(--ui-accent)}.community-page progress::-webkit-progress-value{background:var(--ui-accent)}.community-page progress::-moz-progress-bar{background:var(--ui-accent)}
+
+/* Existing badge artwork and states in the Reader library (U09). */
+.library-stats-page .library-badge-heading {
+  padding: clamp(12px, 2.6vw, 22px);
+  background: linear-gradient(125deg,var(--ui-surface),var(--ui-surface-soft));
+  border: 1px solid var(--ui-line);
+  border-radius: 16px;
+  margin-bottom: 12px;
+}
+.library-stats-page .library-badge-heading h1 { font-size: clamp(1.35rem, 3vw, 2rem); }
+.library-achievement-panel.achievement-panel {
+  padding: clamp(12px, 2.4vw, 22px);
+  border-radius: 16px;
+}
+.library-achievement-panel .panel-heading { margin-bottom: 6px; }
+.library-achievement-panel .panel-heading .community-kicker { display: none; }
+.library-achievement-panel .panel-intro { margin-bottom: 10px; }
+.library-achievement-panel .achievement-overview { margin-bottom: 10px; }
+.library-achievement-panel .achievement-filters { gap: 5px; margin-bottom: 10px; }
+.library-achievement-panel .achievement-filters button { min-height: 44px; padding: 6px 10px; }
+.library-achievement-panel .achievement-filters button[aria-pressed="true"] {
+  color: var(--ui-on-primary);
+  background: var(--ui-primary);
+  border-color: transparent;
+}
+.library-achievement-panel .achievement-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.library-achievement-panel .achievement-card { padding: 10px; border-radius: 12px; }
+.library-achievement-panel .achievement-identity {
+  display: flex;
+  align-items: center;
+  gap: 5px 10px;
+  flex-wrap: wrap;
+}
+.library-achievement-panel .achievement-identity h3 {
+  margin: 0 0 4px;
+  font-size: .9rem;
+  line-height: 1.3;
+}
+.library-achievement-panel .milestone-status { padding: 3px 6px; white-space: normal; }
+.library-achievement-panel [data-achievement-state="unlocked"] .milestone-status { color: var(--ui-success); background: var(--ui-success-soft); }
+.library-achievement-panel [data-achievement-state="progress"] .milestone-status { color: var(--ui-accent); background: var(--ui-surface-soft); }
+.library-achievement-panel .milestone-requirement { margin-top: 4px; }
+.library-achievement-panel .milestone-requirement summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+  min-height: 44px;
+  font-size: .8125rem;
+  color: var(--ui-accent);
+}
+.library-achievement-panel .milestone-requirement summary::-webkit-details-marker { display: none; }
+.library-achievement-panel .milestone-requirement summary .site-icon { width: 14px; height: 14px; }
+.library-achievement-panel .milestone-requirement[open] summary .site-icon { rotate: 180deg; }
+
+.badge-medallion {
+  --badge-base: #6548ce;
+  --badge-inner: #4830a0;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  color: white;
+}
+.badge-medallion[data-badge-metric="downloads"] { --badge-base: #287bc3; --badge-inner: #15538e; }
+.badge-medallion[data-badge-metric="favorites"] { --badge-base: #b34c9f; --badge-inner: #852672; }
+.badge-medallion[data-badge-metric="reviews"] { --badge-base: #d08325; --badge-inner: #985110; }
+.badge-medallion[data-badge-art-state="locked"] { --badge-base: #76859d; --badge-inner: #4f6079; }
+.badge-medallion > .badge-facets { position: absolute; inset: 0; width: 100%; height: 100%; }
+.badge-medallion > .site-icon { position: relative; width: 24px !important; height: 24px !important; color: white !important; }
+.badge-facet-base { fill: var(--badge-base); }
+.badge-facet-border { fill: var(--badge-inner); }
+.badge-facet-light { fill: white; opacity: .38; }
+.badge-facet-shadow { fill: #121836; opacity: .25; }
+
+@media (max-width: 700px) {
+  .library-achievement-panel .achievement-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .library-stats-page .library-badge-heading { gap: 8px; }
+}
+@media (max-width: 500px) {
+  .library-badges-page .reader-library-identity { display: none; }
+  .library-badges-page .reader-library-sidebar { padding: 3px; }
+  .library-badges-page .library-badge-heading { padding: 10px; }
+  .library-badges-page .library-badge-heading h1 { margin-bottom: 2px; }
+  .library-achievement-panel .achievement-filters { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .library-achievement-panel .achievement-filters button { flex-wrap: wrap; gap: 2px; padding: 4px 2px; font-size: .6875rem; line-height: 1.2; }
+  .library-achievement-panel .achievement-filters button .site-icon { display: none; }
+  .library-achievement-panel .achievement-grid { grid-template-columns: minmax(0,1fr); }
+  .library-achievement-panel .achievement-card { display: grid; grid-template-columns: minmax(0,1fr); }
+  .library-achievement-panel .milestone-requirement summary { border-top: 1px solid var(--ui-line); }
+  .library-achievement-panel .badge-medallion { width: 43px; height: 43px; }
+}
+
+/* Compact My Library dashboard (U10). */
+body[data-public-site] .container.library-stats-page { padding-block: clamp(18px,3vw,36px); }
+.library-stats-page .library-milestone-banner {
+  grid-template-columns: auto minmax(0,1fr) auto;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  border-radius: 14px;
+  background: var(--ui-primary);
+}
+.library-stats-page .library-milestone-banner :is(h2,p) { color: var(--ui-on-primary) !important; margin: 0; }
+.library-stats-page .library-milestone-banner h2 { font-size: clamp(1rem,2vw,1.35rem); }
+.library-stats-page .library-milestone-banner p { font-size: .8125rem; line-height: 1.5; }
+.library-stats-page .library-milestone-banner .community-button { background: var(--ui-surface); color: var(--ui-text); }
+.library-stats-page .community-metrics { gap: 8px; margin-bottom: 12px; }
+.library-stats-page .community-metric { padding: 10px 12px; border-radius: 12px; gap: 4px; }
+.library-stats-page .community-metric .metric-icon { width: 32px; height: 32px; border-radius: 9px; }
+.library-stats-page .community-metric strong { font-size: 1.45rem; line-height: 1.1; }
+.library-stats-page .community-metric small { color: var(--ui-muted); }
+.library-stats-page .stats-detail-grid { gap: 10px; }
+.library-stats-page .stats-detail-grid .community-panel { padding: 14px; height: auto; margin-bottom: 12px; border-radius: 14px; }
+.library-stats-page .activity-mix-row { margin-top: 8px; gap: 4px 8px; }
+.library-stats-page .next-step-panel .community-shortcuts a { min-height: 44px; }
+
+@media (max-width: 610px) {
+  .library-stats-page .library-milestone-banner { grid-template-columns: auto minmax(0,1fr); padding: 10px 12px; }
+  .library-stats-page .library-milestone-banner > a { grid-column: 1 / -1; justify-self: start; }
+}

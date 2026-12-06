@@ -1,0 +1,56 @@
+{% extends ('admin/admin_base.html' if studio else 'team/base.html') %}
+{% from 'user/_official_review_reply.html' import verified_tick %}
+{% from 'admin/_workspace_notices.html' import workspace_notice %}
+{% block title %}{{ item.title }} · DocoDive{% endblock %}
+{% block content %}
+<header class="studio-section-heading ticket-heading"><div><h1>{{ icon('inbox') }} {{ item.title }}</h1><p>{{ kinds.get(item.kind,'Ticket') }} · {{ item.priority|capitalize }} priority · {{ item.state|replace('_',' ')|capitalize }}</p></div><a class="btn btn-secondary" href="{{ url_for(panel ~ '.support_tickets') }}">{{ icon('arrow-left') }} Ticket queue</a></header>
+<div class="studio-workflow-layout ticket-detail-layout">
+  <section class="studio-panel"><h2>{{ icon('info') }} Issue details</h2><dl class="studio-detail-list"><div><dt>Ticket ID</dt><dd>{{ item.id }}</dd></div><div><dt>Assigned to</dt><dd>{{ ('Member #' ~ item.assignee) if item.assignee else 'Unassigned' }}</dd></div><div><dt>Created / updated (UTC)</dt><dd>{{ item.created }} / {{ item.updated }}</dd></div>{% if item.book %}<div><dt>Book</dt><dd><a href="/book/{{ item.book }}">#{{ item.book }}</a></dd></div>{% endif %}</dl><div class="workflow-prose">{{ item.body }}</div></section>
+  {% if item.kind=='removal' %}
+  <section class="studio-panel ticket-decision" aria-labelledby="ticket-decision-title"><h2 id="ticket-decision-title">{{ icon('shield') }} Removal decision</h2>
+    {% if item.state=='resolved' %}
+      {% if decision and decision[1]=='removal_approved' %}<p><strong>Approved and removed</strong></p>{% if decision[3] %}<p>Removal reference <code>{{ decision[3] }}</code></p>{% endif %}
+      {% elif decision and decision[1]=='removal_declined' %}<p><strong>Removal request declined</strong></p>
+      {% else %}<p>This removal request has been decided. See the activity below.</p>{% endif %}
+    {% elif studio %}
+      {% if removal_record %}<p>Content #{{ removal_record[0] }}</p><div class="workflow-prose">{{ removal_record[1] or 'Rating only' }}</div><p>The reader receives the reason shown in the ticket.</p>{% else %}<p>The linked content is no longer available.</p>{% endif %}
+      <div class="ticket-decision-actions">
+      <form method="post">{% include 'team/_workflow_csrf.html' %}
+        <button class="btn btn-secondary" type="submit" name="action" value="decline_removal" data-loading-text="Deciding request">Decline request</button>
+      </form>
+      {% if removal_record %}<form method="post" data-confirm="Remove this content and notify its author?">
+        {% include 'team/_workflow_csrf.html' %}<button class="btn btn-danger" type="submit" name="action" value="approve_removal" data-loading-text="Recording decision">{{ icon('trash') }} Approve and remove</button>
+      </form>{% endif %}
+      </div>
+    {% else %}<p>Awaiting Admin Studio approval.</p>{% endif %}
+  </section>
+  {% else %}<section class="studio-panel"><h2>{{ icon('edit') }} Update ticket</h2>
+    {% if form_error %}{{ workspace_notice(form_error, 'danger', message_id='ticket-note-error') }}{% endif %}
+    <form class="team-form" method="post">{% include 'team/_workflow_csrf.html' %}
+      <input type="hidden" name="request_key" value="{{ note_key|default('') }}">
+      <label for="ticket-note">Internal note</label>
+      <textarea class="form-control" id="ticket-note" name="note" maxlength="3000" rows="4" aria-describedby="note-policy{{ ' ticket-note-error' if form_error else '' }}"{% if form_error %} autofocus{% endif %}>{{ note|default('') }}</textarea>
+      <p class="studio-data-note" id="note-policy">Visible only to authorized workspace staff. A note is required to escalate.</p>
+      <div class="studio-actions">
+        <button class="btn btn-secondary" name="action" value="note">{{ icon('message') }} Save note</button>
+        {% if item.state=='resolved' %}<button class="btn btn-primary" name="action" value="reopen">{{ icon('refresh') }} Reopen</button>
+        {% elif item.state!='escalated' or studio %}
+          {% if not item.assignee or studio %}<button class="btn btn-secondary" name="action" value="take">{{ icon('user') }} Assign to me</button>{% endif %}
+          {% if item.state in ('open','reopened') %}<button class="btn btn-secondary" name="action" value="start">Start work</button>{% endif %}
+          <button class="btn btn-primary" name="action" value="resolve">{{ icon('check') }} Resolve</button>
+          {% if item.state!='escalated' %}<button class="btn btn-secondary" name="action" value="escalate">{{ icon('shield') }} Escalate to Studio</button>{% endif %}
+        {% endif %}
+      </div>
+    </form>
+  </section>{% endif %}
+</div>
+{% if studio and item.kind=='moderation' %}
+  {% set record_kind={'reviews':'review','comments':'comment'}.get(item.inbox_kind) %}
+  <p><a class="btn btn-secondary" href="{{ url_for('admin.support_moderation',kind=record_kind,target=item.inbox_id) if record_kind else url_for('admin.support_moderation') }}">{{ icon('shield') }} Open moderation audit</a></p>
+{% endif %}
+<section class="studio-panel"><h2>{{ icon('message') }} Reply history</h2>
+  {% if item.inbox_kind in ('suggestions','reviews','comments') and not studio %}<p>Send reader-facing replies from the Community inbox.</p><p><a class="btn btn-secondary" href="{{ url_for('team.inbox',kind=item.inbox_kind,item=item.inbox_id) }}">{{ icon('message') }} Open linked inbox record #{{ item.inbox_id }}</a></p>{% endif %}
+  <ul class="workflow-records">{% for reply,stamp,name,badge in replies|default([]) %}<li>{% if name %}<strong class="official-review-name">{{ name }}{{ verified_tick(badge) }}</strong>{% endif %}<div class="workflow-prose">{{ reply }}</div>{% if stamp %}<time>{{ stamp }}</time>{% endif %}</li>{% else %}<li>No replies linked to this ticket.</li>{% endfor %}</ul>
+</section>
+{% set audit_heading='Ticket activity and internal notes' %}{% include 'team/_workflow_history.html' %}
+{% endblock %}

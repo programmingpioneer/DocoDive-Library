@@ -1,0 +1,46 @@
+/* Track and sliding thumb adapted from ThreeUI Community's ModernToggle.
+   Copyright (c) 2026 Meng To. See ../vendor/threeui/LICENSE. */
+button.theme-switch[data-theme-toggle] {
+  display: inline-grid;
+  place-items: center;
+  width: 56px;
+  min-width: 56px;
+  min-height: 44px;
+  flex: 0 0 56px;
+  padding: 0;
+  border-radius: 100px;
+}
+.theme-switch-track {
+  position: relative;
+  display: block;
+  width: 46px;
+  height: 27px;
+  border-radius: 100px;
+  background: var(--ui-surface-soft);
+  box-shadow: inset 0 0 0 1px var(--ui-line);
+}
+button.theme-switch .theme-switch-thumb {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 3px;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: var(--ui-surface);
+  color: var(--ui-accent);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ui-text) 22%, transparent);
+  transition: transform 300ms cubic-bezier(.22,1,.36,1);
+}
+button.theme-switch .theme-switch-thumb .site-icon {
+  width: 14px !important;
+  height: 14px !important;
+}
+[data-bs-theme=dark] .theme-switch-track { background: var(--ui-accent); }
+[data-bs-theme=dark] button.theme-switch .theme-switch-thumb { transform: translateX(19px); }
+[dir=rtl][data-bs-theme=dark] button.theme-switch .theme-switch-thumb { transform: translateX(-19px); }
+button.theme-switch:focus-visible { outline: 3px solid var(--ui-focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  button.theme-switch .theme-switch-thumb { transition: none; }
+}

@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import secrets
 from datetime import datetime, timedelta
-from html import escape
+from email_design import build_security_email
 
 OTP_TTL = timedelta(minutes=5)  # Every code expires after exactly five minutes.
 SESSION_TTL = timedelta(hours=8)
@@ -111,24 +111,17 @@ class StudioAuth:
                     now + OTP_TTL,
                 ),
             )
-        title = (
-            "Admin Studio sign-in code"
-            if purpose == "admin_login"
-            else "Confirm your account deletion request"
-        )
-        html = (
-            '<div style="font-family:Arial;background:#f1f5f9;padding:32px"><div style="max-width:520px;margin:auto;background:white;border-radius:20px;padding:32px"><p style="color:#4f46e5">DOCODIVE</p><h1 style="font-size:24px">'
-            + escape(title)
-            + '</h1><p>Your one-time verification code:</p><p style="font-size:36px;letter-spacing:8px;font-weight:bold">'
-            + code
-            + "</p><p>Expires in 5 minutes. Never share this code. If you did not request it, ignore this message.</p></div></div>"
-        )
+        title = {
+            "admin_login": "Admin Studio sign-in code",
+            "team_login": "DocoDive team sign-in code",
+        }.get(purpose, "Confirm your account deletion request")
+        message = build_security_email(title, code, minutes=5)
         try:
             delivered = self.send_mail(
                 title,
                 email,
-                "Your code is " + code + ". It expires in 5 minutes.",
-                html_body=html,
+                message["text"],
+                html_body=message["html"],
             )
         except Exception:
             delivered = False
@@ -149,7 +142,7 @@ class StudioAuth:
             )
         return challenge
 
-    def verify(self, challenge, purpose, binding, code):
+    def verify(self, challenge, purpose, binding, code, *, on_verified=None):
         now, result, error = (
             self.clock(),
             None,
@@ -204,14 +197,16 @@ class StudioAuth:
                         else "Code invalidated after 3 attempts. Request a new code."
                     )
                 else:
+                    if on_verified is not None:
+                        on_verified(cur, uid)
                     cur.execute(
                         "UPDATE security_otp SET consumed_at=%s WHERE challenge_id=%s",
                         (now, challenge),
                     )
                     result = (uid, password_hash, fingerprint)
-                    self.audit("otp_verified", uid)
         if result is None:
             raise AuthError(error)
+        self.audit("otp_verified", result[0])
         return result
 
     def new_session(self, uid, fingerprint):

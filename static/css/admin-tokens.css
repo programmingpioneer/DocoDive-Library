@@ -1,0 +1,43 @@
+/* Studio palette: the only place Studio defines literal colours. */
+body:is(.studio-app,.studio-auth) {
+  --studio-bg:#f1f5f6; --studio-surface:#ffffff; --studio-surface-2:#f5f8f8;
+  --studio-border:#d7e2e5; --studio-text:#15252c; --studio-muted:#4d626a;
+  --studio-primary:#075d73; --studio-primary-hover:#064a5c; --studio-on-primary:#ffffff;
+  --studio-danger:#b32543; --studio-danger-soft:#fbeaf0; --studio-success:#166346; --studio-success-soft:#e5f3ec;
+  --studio-warning:#785309; --studio-warning-soft:#f8efd9; --studio-focus:#087b9a;
+  --studio-accent-soft:#e1eff3; --studio-chart-2:#a65314; --studio-chart-3:#7056ad;
+  --studio-secondary:#59499a; --studio-secondary-soft:#f0eafa; --studio-sidebar-surface:#f8fafb;
+  --studio-welcome-start:#24245c; --studio-welcome-middle:#4b328a; --studio-welcome-end:#164769;
+  --studio-welcome-text:#fff; --studio-welcome-muted:#f0eaff;
+  --studio-shadow-color:#20355310; --studio-scrim:#17263866;
+  --studio-skeleton:#dce3ed; --studio-shimmer:#f6f8fcaa;
+  --studio-radius:1rem; --studio-radius-sm:.65rem; --studio-shadow:0 4px 20px var(--studio-shadow-color);
+  --studio-space-1:.375rem; --studio-space-2:.75rem; --studio-space-3:1rem; --studio-space-4:1.5rem; --studio-space-5:2rem;
+  --studio-duration:180ms; --studio-ease:cubic-bezier(.2,.7,.2,1);
+}
+html[data-bs-theme=dark] body:is(.studio-app,.studio-auth) {
+  --studio-bg:#11191e; --studio-surface:#19252c; --studio-surface-2:#233139;
+  --studio-border:#394c55; --studio-text:#f0f6f7; --studio-muted:#b6c9cf;
+  --studio-primary:#93d6e8; --studio-primary-hover:#b9e8f2; --studio-on-primary:#10313d;
+  --studio-danger:#ffb2c2; --studio-danger-soft:#462837; --studio-success:#9addbc; --studio-success-soft:#1b3b32;
+  --studio-warning:#f5d18a; --studio-warning-soft:#423725; --studio-focus:#a7e4f4;
+  --studio-accent-soft:#223f4a; --studio-chart-2:#f3ac6e; --studio-chart-3:#c2aeff;
+  --studio-secondary:#c2aeff; --studio-secondary-soft:#332b4b; --studio-sidebar-surface:#152127;
+  --studio-shadow-color:#080e1940; --studio-scrim:#09101bb3; --studio-skeleton:#324258; --studio-shimmer:#71839c33;
+}
+/* Scope compatibility roles to Studio so public-page themes stay unchanged. */
+body:is(.studio-app,.studio-auth) {
+  --ui-bg:var(--studio-bg); --ui-surface:var(--studio-surface); --ui-surface-alt:var(--studio-surface-2);
+  --ui-surface-soft:var(--studio-accent-soft); --ui-text:var(--studio-text); --ui-muted:var(--studio-muted); --ui-line:var(--studio-border);
+  --ui-primary:var(--studio-primary); --ui-accent:var(--studio-primary); --ui-primary-hover:var(--studio-primary-hover);
+  --ui-on-primary:var(--studio-on-primary); --ui-focus:var(--studio-focus); --ui-success:var(--studio-success); --ui-success-soft:var(--studio-success-soft);
+  --ui-warning:var(--studio-warning); --ui-warning-soft:var(--studio-warning-soft); --ui-danger:var(--studio-danger); --ui-danger-soft:var(--studio-danger-soft);
+  --ui-skeleton:var(--studio-skeleton); --ui-shimmer:var(--studio-shimmer); --ui-backdrop:var(--studio-scrim); --ui-shadow:var(--studio-shadow);
+  --studio-ink:var(--studio-text); --studio-line:var(--studio-border); --studio-accent:var(--studio-primary); --studio-accent-hover:var(--studio-primary-hover);
+  --studio-soft:var(--studio-accent-soft); --studio-sidebar:var(--studio-surface); --studio-teal:var(--studio-success);
+  --bs-body-bg:var(--studio-bg); --bs-body-color:var(--studio-text); --bs-secondary-color:var(--studio-muted); --bs-heading-color:var(--studio-text);
+  --bs-border-color:var(--studio-border); --bs-tertiary-bg:var(--studio-surface-2); --bs-secondary-bg:var(--studio-surface-2);
+  --bs-link-color:var(--studio-primary); --bs-link-hover-color:var(--studio-primary-hover);
+}
+
+body:is(.studio-app,.studio-auth){--studio-space-1:8px;--studio-space-2:12px;--studio-space-3:16px;--studio-space-4:24px;--studio-space-5:32px;--studio-radius-sm:8px;--studio-duration:300ms;--studio-ease:cubic-bezier(.22,1,.36,1)}

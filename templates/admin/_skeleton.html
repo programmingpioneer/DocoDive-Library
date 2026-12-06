@@ -1,0 +1,19 @@
+{% set skpage=request.endpoint.split('.')[-1] if request.endpoint else 'admin_dashboard' %}
+{% macro line(short=false) %}<span class="studio-skeleton-block studio-loading-line{% if short %} w-50{% endif %}"></span>{% endmacro %}
+{% macro fields(n) %}{% for i in range(n) %}{{ line(true) }}<span class="studio-skeleton-block studio-loading-field"></span>{% endfor %}{% endmacro %}
+{% macro rows(n,cols=4) %}{% for i in range(n) %}<div class="studio-loading-row">{% for j in range(cols) %}<span class="studio-skeleton-block"></span>{% endfor %}</div>{% endfor %}{% endmacro %}
+{% macro graph() %}<div class="studio-loading-panel">{{ line(true) }}<div class="studio-loading-chart">{% for i in range(5) %}<span class="studio-skeleton-block"></span>{% endfor %}</div></div>{% endmacro %}
+<div id="page-loader" class="studio-page-loader" data-skeleton-layout="studio-{{ skpage }}" data-skeleton-page="{{ request.endpoint }}" aria-hidden="true">
+{% if skpage in ('login','verify_login','resend_code') %}<div class="studio-loading-auth"><div class="studio-loading-panel"><span class="studio-skeleton-block studio-loading-avatar"></span>{{ line() }}{{ line() }}{{ line(true) }}</div><div class="studio-loading-panel"><span class="studio-skeleton-block studio-loading-title"></span>{{ fields(1 if skpage!='login' else 2) }}{{ line() }}</div></div>
+{% else %}<div class="studio-loading-shell"><aside class="studio-loading-nav">{% for i in range(13) %}<span class="studio-skeleton-block"></span>{% endfor %}</aside><div class="studio-loading-content"><span class="studio-skeleton-block studio-loading-top"></span><span class="studio-skeleton-block studio-loading-title"></span><span class="studio-skeleton-block studio-loading-subtitle"></span>
+{% if skpage in ('edit_user','edit_book') %}<div class="studio-workflow-layout"><div class="studio-loading-panel">{{ fields(6 if skpage=='edit_book' else 4) }}</div><aside class="studio-loading-panel"><span class="studio-skeleton-block studio-loading-avatar"></span>{{ line() }}{{ line() }}</aside></div>
+{% elif skpage=='admin' %}<div class="studio-loading-panel">{{ line(true) }}<div class="studio-loading-drop">{{ line() }}</div></div><div class="studio-loading-panel">{{ fields(2) }}</div>
+{% elif skpage=='pending_books' %}{{ line(true) }}<div class="studio-loading-panel">{{ rows(3,3) }}</div>
+{% elif skpage=='admin_official_profile' %}<div class="studio-loading-panel"><span class="studio-skeleton-block studio-loading-avatar"></span>{{ line() }}{{ line(true) }}</div><div class="studio-workflow-layout"><div class="studio-loading-panel">{{ fields(3) }}</div><aside class="studio-loading-panel">{{ rows(3,2) }}</aside></div>{{ graph() }}
+{% elif skpage=='pending_deletions' %}{{ line(true) }}{% for i in range(2) %}<div class="studio-loading-panel">{{ rows(1,3) }}{{ line() }}{{ line() }}</div>{% endfor %}{{ graph() }}
+{% elif skpage=='user_activity' %}<div class="studio-loading-panel"><span class="studio-skeleton-block studio-loading-avatar"></span>{{ rows(1,3) }}</div>{{ graph() }}<div class="studio-loading-panel">{{ rows(5,5) }}</div>
+{% elif skpage=='tracking' %}{{ graph() }}<div class="studio-loading-panel">{{ fields(1) }}{{ rows(5,5) }}</div>
+{% elif skpage=='admin_dashboard' %}<div class="workspace-overview-grid"><div class="studio-metric-grid">{% for i in range(4) %}<div class="studio-loading-panel">{{ line() }}{{ line(true) }}</div>{% endfor %}</div>{{ graph() }}</div><div class="studio-overview-columns"><div class="studio-loading-panel">{{ rows(3,2) }}</div><div class="studio-loading-panel">{{ rows(5,2) }}</div></div>
+{% elif skpage=='list_users' %}<div class="studio-loading-panel">{{ fields(1) }}{{ rows(6,5) }}</div>
+{% elif skpage=='admin_books_list' %}<div class="studio-loading-panel">{{ fields(1) }}{{ rows(6,4) }}</div>
+{% endif %}</div></div>{% endif %}</div>

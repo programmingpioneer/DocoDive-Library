@@ -1,41 +1,79 @@
+{% from 'admin/_icons.html' import icon,sprite %}
+{% from 'admin/_workspace_notices.html' import workspace_flashes %}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-{% include 'shared/_experience_init.html' %}<meta name="viewport" content="width=device-width,initial-scale=1">
+  {% include 'shared/_experience_init.html' %}
+  <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>{% block title %}Sign in · DocoDive Studio{% endblock %}</title>
-  <link rel="icon" href="{{ url_for('static',filename='images/favicon.png') }}">
-  <link rel="stylesheet" href="{{ url_for('static',filename='css/admin.css') }}">
-{% include 'shared/_experience_assets.html' %}
+  <link rel="icon" href="{{ url_for('static',filename='images/workspace-favicon.png') }}">
+  {% include 'shared/_experience_assets.html' %}<link rel="stylesheet" href="{{ url_for('static',filename='css/design-system.css') }}">
+  {% include 'admin/_workspace_styles.html' %}
+  <link rel="stylesheet" href="{{ url_for('static',filename='css/staff-auth.css',v='1') }}">
 </head>
-<body class="studio-auth">
-{% with skeleton_layout='auth' %}{% include 'shared/_page_skeleton.html' %}{% endwith %}
-<div class="appearance-standalone">{% include 'shared/_theme_toggle.html' %}</div>
-  <main class="studio-auth-layout">
-    <section class="studio-auth-story" aria-label="DocoDive Studio">
-      <a class="studio-auth-brand" href="{{ url_for('home') }}"><span class="studio-brand-mark" aria-hidden="true">D<span>.</span></span><span>DocoDive <small>ADMIN STUDIO</small></span></a>
-      <div class="studio-auth-narrative">
-        <span class="studio-auth-kicker">A WORKSPACE FOR YOUR LIBRARY</span>
-        <h1>Great reads.<br>Thoughtful curation.<br><span>One Studio.</span></h1>
-        <p>Bring your books, community and learning resources together. Make room for the next great discovery.</p>
-        <div class="studio-library-art" aria-hidden="true">
-          <div class="studio-art-orbit"></div>
-          <div class="studio-art-book book-back"><span>THE ART OF<br>DISCOVERY</span><i></i></div>
-          <div class="studio-art-book book-front"><span>DOCODIVE<br>COLLECTION</span><strong>A world<br>worth<br>reading.</strong><small>CURATED WITH CARE · EST. 2024</small></div>
-          <div class="studio-art-caption"><span>✦</span> Your next chapter starts here.</div>
-        </div>
+<body class="studio-auth staff-auth{% if support_auth %} support-auth{% endif %}" data-auth-screen="{{ auth_screen|default('other') }}" data-studio-page="{{ request.endpoint }}">
+  {{ sprite() }}
+  {% if support_auth %}{% include 'team/_skeleton.html' %}{% else %}{% include 'admin/_skeleton.html' %}{% endif %}
+  <a class="studio-skip" href="#studio-auth-title">Skip to main content</a>
+  <header class="staff-auth-header">
+    {% if support_auth and auth_screen == 'verify' %}
+    <a class="staff-auth-phone-back" href="{{ url_for('team.login') }}" aria-label="Back to Support sign in">{{ icon('arrow-left') }}</a>
+    {% endif %}
+    <a class="studio-brand staff-auth-brand" href="{{ url_for('home') }}">
+      <span class="studio-brand-mark">{{ icon('book') }}</span>
+      <span>DocoDive<small>{{ 'Official Support' if support_auth else 'Admin Studio' }}</small></span>
+    </a>
+    <div class="staff-auth-header-actions">
+      {% if support_auth %}
+      <a class="staff-auth-public" href="{{ url_for('home') }}">{{ icon('book') }}Back to DocoDive{{ icon('external') }}</a>
+      {% endif %}
+      {% with studio_theme=true %}{% include 'shared/_theme_toggle.html' %}{% endwith %}
+    </div>
+  </header>
+  <main class="staff-auth-layout">
+    <aside class="staff-auth-story" aria-label="{{ 'Official Support' if support_auth else 'Admin Studio' }}">
+      {% if not support_auth and auth_screen == 'login' %}
+      <img class="staff-auth-art" alt="" width="239" height="184" src="{{ url_for('static',filename='images/studio-sign-in.webp') }}">
+      {% endif %}
+      <div class="staff-auth-story-copy">
+        {% if support_auth %}
+        <span class="staff-auth-story-badge">{{ icon('shield') }}Official Support</span>
+        <h2>Help readers <span>find answers</span></h2>
+        <p>Review community feedback, manage support tickets and write official replies on behalf of DocoDive.</p>
+        {% set features=[('message','Reply as DocoDive Official','Answer reader questions and reviews.'),('inbox','Manage support tickets','Track, update and resolve issues.'),('book','Write help articles','Draft and submit articles for review.')] %}
+        {% else %}
+        {% if auth_screen == 'verify' %}<span class="staff-auth-story-emblem">{{ icon('shield') }}</span>{% endif %}
+        <h2>Run your library{% if auth_screen == 'login' %}<span>with confidence</span>{% endif %}</h2>
+        <p>Manage the catalogue, review submissions and track library activity{% if auth_screen == 'login' %} in one secure Admin Studio{% endif %}.</p>
+        {% set features=[('layers','Manage your catalogue',''),('check','Review book submissions',''),('chart','Track library activity','')] %}
+        {% endif %}
+        <ul class="staff-auth-features">
+          {% for glyph,label,detail in features %}
+          <li><span class="staff-auth-feature-icon">{{ icon(glyph) }}</span><span><strong>{{ label }}</strong>{% if detail %}<small>{{ detail }}</small>{% endif %}</span></li>
+          {% endfor %}
+        </ul>
       </div>
-      <p class="studio-auth-footer">DocoDive Studio <span>Built for the people behind the books.</span></p>
-    </section>
-    <section class="studio-auth-workspace" aria-labelledby="studio-auth-title">
-      <div class="studio-auth-card">
-        <span class="studio-access-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z"/><path d="m8 12 3 3 5-6"/></svg> ADMINISTRATOR ACCESS</span>
+      {% if support_auth %}
+      <img class="staff-auth-art" alt="" width="477" height="255" src="{{ url_for('static',filename='images/support-sign-in.webp') }}">
+      {% endif %}
+    </aside>
+    <section class="staff-auth-card" aria-labelledby="studio-auth-title">
+        <span class="staff-auth-access">{{ icon('users' if support_auth else 'lock') }}{{ 'Support Team Access' if support_auth else 'Administrator access' }}</span>
+        {{ workspace_flashes() }}
         {% block auth_content %}{% endblock %}
-      </div>
-      <a class="studio-auth-back" href="{{ url_for('home') }}">← Back to DocoDive</a>
+        <a class="staff-auth-return" href="{{ url_for('home') }}">{{ icon('arrow-left') }}Back to DocoDive</a>
     </section>
   </main>
-  <script src="{{ url_for('static',filename='js/studio-auth.js') }}"></script>
+  {% if support_auth %}
+  <ul class="staff-auth-assurances" aria-label="Support sign-in protections">
+    <li>{{ icon('shield') }}Verified team access</li>
+    <li>{{ icon('lock') }}Secure sign-in (OTP)</li>
+    <li>{{ icon('users') }}Role-based permissions</li>
+  </ul>
+  {% endif %}
+  <script src="{{ url_for('static',filename='js/studio-auth.js',v='20261127-a01-s04') }}" defer></script>
+  <script src="{{ url_for('static',filename='js/workspace-notices.js',v='1') }}" defer></script>
 </body>
 </html>

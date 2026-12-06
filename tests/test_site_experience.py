@@ -51,7 +51,7 @@ class SiteExperienceTests(unittest.TestCase):
                 self.assertIn("shared/_experience_init.html",s)
                 self.assertIn("shared/_experience_assets.html",s)
                 self.assertIn("shared/_theme_toggle.html",s)
-                self.assertIn("shared/_page_skeleton.html",s)
+                self.assertIn("admin/_skeleton.html" if name.startswith('admin/') else "shared/_page_skeleton.html",s)
 
     def test_public_navigation_has_accessible_theme_button_and_skeleton(self):
         fixture=test_community_views.CommunityViewTests();fixture.setUp()

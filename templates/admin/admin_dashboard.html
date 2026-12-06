@@ -1,5 +1,82 @@
 {% extends 'admin/admin_base.html' %}
+{% block title %}Overview · DocoDive Studio{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/studio-dashboard.css',v='20261126-a02') }}">{% endblock %}
 {% block content %}
-<div class="studio-section-heading studio-overview-heading"><div><span class="studio-eyebrow">YOUR LIBRARY, CONNECTED</span><h1>Overview<span class="studio-heading-dot">.</span></h1><p class="text-muted">A little perspective on your books, readers and community.</p></div><a class="btn btn-primary" href="{{ url_for('admin.admin') }}"><i class="bi bi-plus-lg" aria-hidden="true"></i>Upload a book</a></div>
-{% set insights_kind='all' %}{% set insights_overview=true %}{% include 'admin/_insights.html' %}
+<section class="studio-dashboard" data-studio-overview="{{ url_for('admin.admin_stats') }}" aria-labelledby="overview-heading">
+  <header class="studio-dashboard-hero">
+    <div class="studio-dashboard-welcome">
+      <span class="studio-eyebrow">Welcome back{% if studio_user %}, {{ studio_user.username }}{% endif %}</span>
+      <h1 id="overview-heading">Library overview</h1>
+      <p>Track catalogue activity, review submissions and pick up outstanding work.</p>
+    </div>
+    <img class="studio-dashboard-art" src="{{ url_for('static',filename='images/docodive-hero-books-alpha.webp') }}" alt="" fetchpriority="low">
+    <dl class="studio-dashboard-identity">
+      <div>{{ icon('shield') }}<dt>Admin access</dt><dd>{{ 'Studio owner' if studio_user and studio_user.owner else 'Studio administrator' }}</dd></div>
+      <div>{{ icon('clock') }}<dt>Latest retained sign-in</dt><dd data-overview-sign-in>Loading…</dd></div>
+      <div>{{ icon('check') }}<dt>Workspace session</dt><dd><span class="studio-dashboard-session">Active</span></dd></div>
+    </dl>
+  </header>
+  <div class="studio-metric-grid studio-dashboard-kpis">
+    {% for key,label,short,glyph,endpoint,tone in [
+      ('total_books','Books in catalogue','Books','book','admin.admin_books_list','blue'),
+      ('total_users','Member accounts','Members','users','admin.list_users','purple'),
+      ('total_categories','Learning subjects','Subjects','graduation',none,'teal'),
+      ('published_books','Published books','Published','check','admin.admin_books_list','gold')
+    ] %}
+      {% set tag='a' if endpoint else 'div' %}
+      <{{ tag }} class="studio-metric-tile" data-tone="{{ tone }}"{% if endpoint %} href="{{ url_for(endpoint,status='approved') if key=='published_books' else url_for(endpoint) }}"{% endif %}>
+        <span class="studio-metric-icon">{{ icon(glyph) }}</span>
+        <span class="studio-metric-label"><span class="studio-kpi-full">{{ label }}</span><span class="studio-kpi-short" aria-hidden="true">{{ short }}</span></span>
+        <strong data-overview-value="{{ key }}" aria-label="Loading total"><span class="studio-skeleton-block" aria-hidden="true"></span></strong>
+        {% if endpoint %}{{ icon('arrow-right','studio-kpi-arrow') }}{% endif %}
+      </{{ tag }}>
+    {% endfor %}
+  </div>
+  <div class="studio-overview-status"><span data-overview-status role="status" tabindex="-1">Loading recorded totals…</span><button class="btn btn-secondary" type="button" data-overview-retry hidden>{{ icon('refresh') }} Retry overview</button></div>
+  <div class="studio-dashboard-insights">
+    {% set studio_chart_scope='dashboard' %}{% include 'admin/_page_chart.html' %}
+    <section class="studio-panel studio-dashboard-publication" aria-labelledby="publication-title">
+      <h2 id="publication-title">{{ icon('layers') }} Publication status</h2>
+      <div class="studio-dashboard-publication-body">
+        <div class="workspace-ring" data-publication-ring aria-hidden="true" hidden><strong data-publication-percent></strong></div>
+        <p class="studio-data-note" data-publication-note>Loading publication totals…</p>
+      </div>
+      <p class="studio-data-note studio-publication-breakdown" data-publication-breakdown hidden></p>
+      <a class="btn btn-secondary" href="{{ url_for('admin.admin_books_list',status='approved') }}">Published catalogue {{ icon('arrow-right') }}</a>
+    </section>
+    <section class="studio-panel studio-dashboard-quick" aria-labelledby="quick-actions-heading">
+      <h2 id="quick-actions-heading">{{ icon('bolt') }} Quick actions</h2>
+      <ul>
+        {% for endpoint,label,glyph in [('admin.admin','Upload a book','upload'),('admin.pending_books','Review submissions','inbox'),('admin.list_users','Manage users','users'),('admin.tracking','User tracking','activity')] %}
+        <li><a href="{{ url_for(endpoint) }}">{{ icon(glyph) }} {{ label }} {{ icon('arrow-right','studio-action-arrow') }}</a></li>
+        {% endfor %}
+        {% if studio_user and studio_user.owner %}
+        <li><a href="{{ url_for('admin.admin_official_profile') }}">{{ icon('shield') }} Official account {{ icon('arrow-right','studio-action-arrow') }}</a></li>
+        {% endif %}
+      </ul>
+    </section>
+  </div>
+  <div class="studio-dashboard-work">
+    <section class="studio-panel studio-dashboard-queues" aria-labelledby="overview-work-heading">
+      <h2 id="overview-work-heading">{{ icon('inbox') }} Work queues</h2>
+      {% include 'admin/_overview_actions.html' %}
+    </section>
+    <section class="studio-panel studio-dashboard-recent" aria-labelledby="recent-additions-heading">
+      <div class="studio-panel-heading"><h2 id="recent-additions-heading">{{ icon('book') }} Recent additions</h2><a href="{{ url_for('admin.admin_books_list') }}">View all books {{ icon('arrow-right') }}</a></div>
+      <table class="studio-dashboard-table" role="table" aria-labelledby="recent-additions-heading">
+        <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Book title</th><th role="columnheader" scope="col">Category</th><th role="columnheader" scope="col">Added (UTC)</th><th role="columnheader" scope="col">Status</th></tr></thead>
+        <tbody data-overview-recent role="rowgroup"><tr role="row"><td role="cell" colspan="4">Loading recent additions…</td></tr></tbody>
+      </table>
+    </section>
+  </div>
+  <section class="studio-panel studio-dashboard-audit" aria-labelledby="overview-audit-heading">
+    <div class="studio-panel-heading"><div><h2 id="overview-audit-heading">{{ icon('shield') }} Recent book audit</h2><p>Latest recorded changes in the past 30 days (UTC).</p></div><a href="{{ url_for('admin.support_moderation') }}">Community moderation audit {{ icon('arrow-right') }}</a></div>
+    <table class="studio-dashboard-table" role="table" aria-labelledby="overview-audit-heading">
+      <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Action</th><th role="columnheader" scope="col">Book</th><th role="columnheader" scope="col">Actor</th><th role="columnheader" scope="col">Recorded (UTC)</th></tr></thead>
+      <tbody data-overview-audit role="rowgroup"><tr role="row"><td role="cell" colspan="4">Loading recent audit events…</td></tr></tbody>
+    </table>
+  </section>
+  <noscript><p class="studio-data-note">Dashboard totals and charts use JavaScript. Follow the catalogue, work queue and audit links to view records directly.</p></noscript>
+</section>
 {% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/studio-overview.js',v='20261126-a02') }}"></script>{% endblock %}

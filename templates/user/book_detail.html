@@ -1,8 +1,13 @@
-{% extends 'user/base.html' %}{% from 'user/_book_card.html' import book_card %} {% block title %}{{ book.title }} - DocoDive{%
+{% from 'user/_moderation_controls.html' import controls as community_controls %}
+{% extends 'user/base.html' %}{% from 'user/_icons.html' import icon %}
+{% from 'user/_official_review_reply.html' import official_review_reply,verified_tick %}
+{% set cover_image = book.image_url if book.image_url and book.image_url != 'None' else '' %}
+{% set social_cover = seo_absolute(cover_image) if cover_image.startswith('/') and not cover_image.startswith('//') else cover_image %}
+{% block title %}{{ book.title }} - DocoDive{%
 endblock %} {% block canonical %}{{ seo_absolute(url_for('book_detail',slug=book.slug or book.id,book_id=book.id)) }}{% endblock %} {% block meta_description %}{{ book.description[:160]
 if book.description else 'Read ' + book.title + ' by ' + (book.author or 'Unknown author') + ' on
 DocoDive. Free PDF download available.' }}{% endblock %} {% block og_image %}{{
-book.image_url if book.image_url and book.image_url != 'None' else
+social_cover if social_cover else
 url_for('static', filename='images/docoDive-og.jpg', _external=True) }}{%
 endblock %} {% block og_type %}book{% endblock %}
 
@@ -14,7 +19,7 @@ endblock %} {% block og_type %}book{% endblock %}
     "name": {{ book.title|tojson }},
     "author": { "@type": "Person", "name": {{ book.author|tojson }} },
     "description": {{ (book.description[:200] if book.description else '')|tojson }},
-    "image": {{ (book.image_url if book.image_url and book.image_url != 'None' else '')|tojson }},
+    "image": {{ social_cover|tojson }},
     "url": {{ seo_canonical|tojson }},
     "inLanguage": {{ book.language|tojson }},
     "genre": {{ book.level|tojson }},
@@ -38,136 +43,154 @@ endblock %} {% block og_type %}book{% endblock %}
 }
 </script>
 {% endblock %} {% block content %}
-<div class="container py-4 py-md-5">
-  <div class="row g-4">
-    <!-- Book Cover -->
-    <div
-      class="col-12 col-md-5 col-lg-4"
-      data-aos="zoom-in"
-      data-aos-duration="600"
-    >
-      {% if book.image_url and book.image_url != 'None' %}
-      <img
-        src="{{ book.image_url }}"
-        class="rounded-4 shadow-sm w-100 book-detail-cover"
-        alt="{{ book.title }}"
-        loading="eager" fetchpriority="high"
-      />
+{% macro rating_stars(value) -%}
+<span class="public-book-stars" aria-hidden="true">{% for star in range(1,6) %}{{ icon('star-filled' if value >= star else 'star') }}{% endfor %}</span>
+{%- endmacro %}
+{% set book_review_roles=workspace_badges_many(reviews|default([])|map(attribute='user_id')|list) if workspace_badges_many is defined else {} %}
+<div class="container py-3 py-md-4 public-book-detail">
+  <nav class="public-book-breadcrumb" aria-label="Breadcrumb">
+    <a href="/books">{{ icon('arrow-left') }} Books</a>
+    {% if book.level %}{{ icon('chevron-right') }}<a href="/books?category={{ book.level|slugify|urlencode }}">{{ book.level }}</a>{% endif %}
+    {{ icon('chevron-right') }}<span aria-current="page">{{ book.title }}</span>
+  </nav>
+  <div class="public-book-summary">
+    <div class="public-book-cover-column">
+      {% if cover_image %}
+      <img src="{{ cover_image }}" class="book-detail-cover" alt="Cover of {{ book.title }}" loading="eager" fetchpriority="high" data-image-kind="book">
       {% else %}
-      <div
-        class="book-cover rounded-4 shadow-sm d-flex align-items-center justify-content-center bg-light"
-        style="max-height: 450px; min-height: 250px"
-      >
-        <div class="text-center p-4">
-          <div
-            class="bg-white text-primary rounded-circle d-inline-flex align-items-center justify-content-center mb-3"
-            style="width: 80px; height: 80px; font-size: 2rem"
-          >
-            {{ (book.title[:2]).upper() }}
-          </div>
-          <h5 class="text-dark fw-bold">{{ book.title }}</h5>
-        </div>
-      </div>
+      <div class="public-book-cover-fallback" aria-hidden="true">{{ icon('book') }}<span>{{ book.title }}</span></div>
       {% endif %}
     </div>
-    <!-- Book Details -->
-    <div
-      class="col-12 col-md-7 col-lg-8"
-      data-aos="fade-left"
-      data-aos-duration="600"
-    >
-      <h1 class="fw-bold mb-1 h2">{{ book.title }}</h1>
-      <p class="text-muted">by <strong>{{ book.author }}</strong></p>
-      <div class="mb-3">
-        <span class="badge bg-primary px-3 py-2 rounded-pill me-2"
-          >{{ book.level }}</span
-        >
-        <span class="badge bg-secondary px-3 py-2 rounded-pill"
-          >{{ book.language }}</span
-        >
+    <div class="public-book-intro">
+      <h1>{{ book.title }}</h1>
+      <p class="public-book-author">By <strong>{{ book.author or 'Unknown author' }}</strong></p>
+      <div class="public-book-badges">
+        {% if book.level %}<span class="public-book-category">{{ book.level }}</span>{% endif %}
+        {% if book.subject and book.subject|lower != book.level|default('',true)|lower %}<span>{{ icon('layers') }} {{ book.subject }}</span>{% endif %}
+        {% if book.language %}<span class="book-extra-chip">{{ icon('globe') }} {{ book.language }}</span>{% endif %}
+        {% if book.file_format %}<span class="book-extra-chip">{{ icon('file') }} {{ book.file_format }}{% if book.display_file_size %} ({{ book.display_file_size }}){% endif %}</span>{% endif %}
       </div>
-      <p class="mb-4">{{ book.description or 'No description available.' }}</p>
-      <div class="d-flex flex-wrap gap-2 mb-4">
-        <a
-          href="/book/{{ book.id }}/download"
-          class="btn btn-primary rounded-pill px-4 download-btn"
-        >
-          <i class="bi bi-download me-2"></i> Download
+      <div class="public-book-scoreline">
+        {% if reviews %}
+        {% set avg = (reviews|sum(attribute='rating')) / (reviews|length) %}
+        <a class="public-book-rating" href="#reviews" aria-label="{{ '%.1f'|format(avg) }} out of 5, {{ reviews|length }} {{ 'review' if reviews|length == 1 else 'reviews' }}">
+          {{ rating_stars(avg) }} <strong>{{ '%.1f'|format(avg) }}</strong><span>({{ '{:,}'.format(reviews|length) }} {{ 'review' if reviews|length == 1 else 'reviews' }})</span>
         </a>
-        <a
-          href="/book/{{ book.id }}/read"
-          target="_blank"
-          class="btn btn-outline-primary rounded-pill px-4 read-btn"
-        >
-          <i class="bi bi-book me-2"></i> Read Online
-        </a>
-        <button
-          type="button"
-          class="btn btn-outline-dark rounded-pill px-4 qr-btn"
-          data-book-id="{{ book.id }}"
-          data-book-slug="{{ book.slug or book.id }}"
-          data-book-title="{{ book.title }}"
-          aria-haspopup="dialog"
-        >
-          <i class="bi bi-qr-code me-2"></i> QR Code
-        </button>
-        <button
-          class="btn btn-outline-info rounded-pill px-4 share-modal-btn"
-          data-book-id="{{ book.id }}"
-          data-book-title="{{ book.title }}"
-        >
-          <i class="bi bi-share-fill me-2"></i> Share
-        </button>
-        {% if user_logged_in %}
-        <button
-          class="btn btn-outline-warning rounded-pill px-4 favorite-btn"
-          data-id="{{ book.id }}"
-        >
-          <i class="bi bi-heart me-2"></i> <span>Favorite</span>
-        </button>
+        {% endif %}
+        {% if book.view_count is defined %}<span class="public-book-views">{{ icon('eye') }} {{ '{:,}'.format(book.view_count) }} views</span>{% endif %}
+      </div>
+      {% if book.description %}<p class="public-book-lede">{{ book.description|truncate(340) }}</p>{% endif %}
+    </div>
+    <div class="book-detail-actions public-book-hero-actions" role="group" aria-label="Book actions">
+      <button class="btn btn-primary shared-preview-trigger" type="button" data-book-id="{{ book.id }}">{{ icon('play') }}<span>Preview</span></button>
+      <a href="/book/{{ book.id }}/read" target="_blank" rel="noopener" class="btn btn-outline-primary read-btn">{{ icon('book') }}<span>Read Online</span></a>
+      <a href="/book/{{ book.id }}/download" class="btn btn-outline-primary download-btn">{{ icon('download') }}<span>Download</span></a>
+      {% if user_logged_in and not current_user_is_official %}
+      <button type="button" class="btn btn-outline-warning favorite-btn" data-id="{{ book.id }}" aria-pressed="{{ 'true' if is_favorite else 'false' }}">
+        <i class="bi {{ 'bi-heart-fill' if is_favorite else 'bi-heart' }}" aria-hidden="true"></i><span>{{ 'Saved to Library' if is_favorite else 'Add to Library' }}</span>
+      </button>
+      {% elif not current_user_is_official %}
+      <button type="button" class="btn btn-outline-warning" onclick="showAuthModal(window.location.href)">{{ icon('layers') }}<span>Add to Library</span></button>
+      {% endif %}
+    </div>
+  </div>
+
+  <dl class="public-book-facts public-book-summary-facts" aria-label="PDF and publication information">
+    <div>{{ icon('file') }}<dt>Pages</dt><dd>{{ book.page_count or 'Not recorded' }}</dd></div>
+    <div>{{ icon('download') }}<dt>Size</dt><dd>{{ book.display_file_size or 'Not recorded' }}</dd></div>
+    <div>{{ icon('calendar') }}<dt>Published</dt><dd>{{ book.original_published_date or 'Not recorded' }}</dd></div>
+  </dl>
+
+  <nav class="public-book-sections" aria-label="Book details" data-book-sections>
+    <a href="#book-about">{{ icon('file') }} <span>About</span></a>
+    <a href="#reviews">{{ icon('star') }} <span>Reviews <span>({{ reviews|length }})</span></span></a>
+    <a href="#related-books">{{ icon('layers') }} <span>Related Books</span></a>
+  </nav>
+
+  <section class="public-book-panel public-book-about" id="book-about" data-book-panel aria-labelledby="book-about-title">
+    <div class="public-book-about-grid">
+      <div class="public-book-about-copy">
+        <h2 id="book-about-title">{{ icon('file') }} About This Book</h2>
+        <p class="public-book-about-text">{{ book.about_text or book.description or 'No description is available for this book.' }}</p>
+        <h3>{{ icon('lightbulb') }} Key Highlights</h3>
+        {% if book.subject or book.keywords %}
+        <ul class="public-book-highlights">
+          {% if book.subject and book.subject not in (book.keywords or []) %}<li>{{ icon('check') }} {{ book.subject }}</li>{% endif %}
+          {% for keyword in (book.keywords or [])[:5] %}<li>{{ icon('check') }} {{ keyword }}</li>{% endfor %}
+        </ul>
+        {% else %}
+        <p class="public-book-highlight-empty">Book highlights are not recorded.</p>
         {% endif %}
       </div>
-
-      <hr />
+      <div class="public-book-about-facts">
+        <h3>{{ icon('info') }} Book Details</h3>
+        <dl class="public-book-detail-rows">
+          {% for label,value in [('Author',book.author), ('Category',book.level), ('Language',book.language), ('Format',book.file_format),
+            ('Size',book.display_file_size), ('Pages',book.page_count), ('Published',book.original_published_date),
+            ('Publisher',book.publisher), ('ISBN',book.isbn), ('Edition publication',book.edition_published_date),
+            ('Added to DocoDive',book.added_date), ('Approved on DocoDive',book.approved_date)] %}
+          <div><dt>{{ label }}</dt><dd>{{ value or 'Not recorded' }}</dd></div>
+          {% endfor %}
+        </dl>
+      </div>
+    </div>
+    <div class="public-book-secondary-links" aria-label="More book actions" role="group">
+      <button type="button" class="btn btn-outline-secondary qr-btn" data-book-id="{{ book.id }}" data-book-slug="{{ book.slug or book.id }}" data-book-title="{{ book.title }}" aria-haspopup="dialog"><i class="bi bi-qr-code" aria-hidden="true"></i> QR Code</button>
+      <button type="button" class="btn btn-outline-secondary share-modal-btn" data-book-id="{{ book.id }}" data-book-title="{{ book.title }}">{{ icon('share') }} Share</button>
+      <a href="#discussion" class="btn btn-outline-secondary">{{ icon('message') }} Discussion</a>
+      {% if book.level %}<a class="btn btn-outline-secondary" href="/learn/{{ book.level|slugify }}">{{ icon('book') }} {{ book.level }} Learning Hub</a>{% endif %}
+    </div>
+  </section>
 
       <!-- Reviews Section -->
-      <div data-aos="fade-up" data-aos-duration="600" data-aos-delay="100">
-        <h5 class="fw-bold mb-3">⭐ Reviews</h5>
-        {% if user_logged_in %}
-        <form id="reviewForm" class="mb-4 p-3 border rounded-4 bg-light">
+      <section class="public-book-panel" id="reviews" data-book-panel aria-labelledby="book-reviews-title">
+      <div class="public-section-heading">
+        <h2 id="book-reviews-title">{{ icon('star-filled') }} Reviews <span>({{ reviews|length }})</span></h2>
+        {% if user_logged_in and not current_user_is_official %}
+          <button class="btn btn-primary" type="button" data-review-open aria-haspopup="dialog">{{ icon('edit') }} Write a review</button>
+        {% endif %}
+      </div>
+        {% if user_logged_in and not current_user_is_official %}
+        <dialog class="public-review-dialog" id="write-review" aria-labelledby="write-review-title">
+        <header><h2 id="write-review-title" tabindex="-1" autofocus>{{ icon('star-filled') }} Write a Review</h2><form method="dialog"><button type="submit" aria-label="Close review form">{{ icon('close') }}</button></form></header>
+        <form id="reviewForm" class="public-review-form">
           <input
             type="hidden"
             name="_csrf_token"
             value="{{ session['_csrf_token'] }}"
           />
-          <div class="row g-2 align-items-end">
-            <div class="col-12 col-md-3">
-              <label class="form-label small fw-semibold">Rating</label>
-              <select name="rating" class="form-select" required>
-                <option value="5">5 - Excellent</option>
-                <option value="4">4 - Good</option>
-                <option value="3">3 - Average</option>
-                <option value="2">2 - Poor</option>
-                <option value="1">1 - Terrible</option>
-              </select>
-            </div>
-            <div class="col-12 col-md-7">
-              <label class="form-label small fw-semibold">Comment</label>
+          <div class="public-review-fields">
+            <p class="public-review-error" role="alert" tabindex="-1" hidden></p>
+            <fieldset class="public-review-rating">
+              <legend class="form-label small fw-semibold">Rating</legend>
+              <div>
+                {% for rating in (1, 2, 3, 4, 5) %}
+                <label title="{{ rating }} {{ 'star' if rating == 1 else 'stars' }}">
+                  <input type="radio" name="rating" value="{{ rating }}"{% if rating == 5 %} checked{% endif %} required>
+                  <span class="review-star-outline">{{ icon('star') }}</span><span class="review-star-filled">{{ icon('star-filled') }}</span>
+                  <span class="visually-hidden">{{ rating }} {{ 'star' if rating == 1 else 'stars' }}</span>
+                </label>
+                {% endfor %}
+              </div>
+            </fieldset>
+            <div>
+              <label class="form-label small fw-semibold" for="review-comment">Your review <span class="text-muted">(optional)</span></label>
               <textarea
                 name="comment"
+                id="review-comment"
                 class="form-control"
-                rows="2"
-                placeholder="Write your review..."
+                rows="3"
+                maxlength="5000"
+                placeholder="Share your thoughts about this book..."
               ></textarea>
             </div>
-            <div class="col-12 col-md-2 d-grid">
-              <button type="submit" class="btn btn-primary rounded-pill">
-                Submit
-              </button>
-            </div>
           </div>
+          <button type="submit" class="btn btn-primary">
+            {{ icon('send') }} Submit Review
+          </button>
         </form>
-        {% else %}
+        </dialog>
+        {% elif not current_user_is_official %}
         <div class="alert alert-light border rounded-4">
           Please
           <a
@@ -181,121 +204,55 @@ endblock %} {% block og_type %}book{% endblock %}
           to write a review.
         </div>
         {% endif %}
-      </div>
-
-      <div id="reviews">
+      <div class="public-book-review-list">
         {% for r in reviews %}
-        <div
-          class="review-item rounded-4 p-3 mb-3 border"
-          data-review-id="{{ r.id }}"
-          data-aos="fade-up"
-          data-aos-duration="500"
-          data-aos-delay="{{ loop.index0 * 50 }}"
-        >
-          <div
-            class="d-flex justify-content-between align-items-start gap-2 flex-wrap"
-          >
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-              <a
-                href="/user/profile/{{ r.username }}"
-                class="d-inline-flex align-items-center gap-2 text-decoration-none"
-              >
-                <img
-                  src="{{ r.avatar if r.avatar else url_for('static', filename='images/default-avatar.jpg') }}"
-                  class="rounded-circle border"
-                  width="32"
-                  height="32"
-                  style="
-                    object-fit: cover;
-                    width: 32px !important;
-                    height: 32px !important;
-                  "
-                  alt="{{ r.display_name }}"
-                  onerror="this.onerror=null;this.src='{{ url_for('static', filename='images/default-avatar.jpg') }}';"
-                />
-                <span class="fw-bold text-dark">{{ r.display_name }}</span>
-                {% if r.is_official %}
-                <i
-                  class="bi bi-patch-check-fill text-primary"
-                  title="Official Account"
-                ></i>
-                {% endif %}
+        <article class="review-item public-book-review-card" id="review-{{ r.id }}" data-moderation-item data-review-id="{{ r.id }}">
+          <header>
+            <img src="{{ r.avatar or url_for('static', filename='images/default-avatar.jpg') }}" alt="" width="42" height="42" loading="lazy" data-image-kind="avatar">
+            <div>
+              <a href="/user/profile/{{ r.username }}" class="public-book-review-byline">
+                <strong>{{ r.display_name }}</strong>{{ verified_tick(book_review_roles.get(r.user_id|string,{}).badge) }}
               </a>
-              <span class="text-warning small">
-                {% for i in range(r.rating|int) %}<i class="bi bi-star-fill"></i
-                >{% endfor %} {% for i in range(5 - (r.rating|int)) %}<i
-                  class="bi bi-star text-muted"
-                ></i
-                >{% endfor %}
-              </span>
+              <div class="public-book-review-score">
+                {% if r.rating %}
+                <span aria-label="{{ r.rating }} out of 5 stars"><strong>{{ '%.1f'|format(r.rating) }}</strong> {{ rating_stars(r.rating) }}</span>
+                {% endif %}
+                {% if r.created_at %}<time datetime="{{ (r.created_at|string)[:10] }}">{{ (r.created_at|string)[:10] }}</time>{% endif %}
+              </div>
             </div>
-
-            {% if is_moderator %}
-            <div class="d-flex align-items-center gap-1 flex-shrink-0">
-              <button
-                class="btn btn-sm btn-outline-primary rounded-pill reply-official-review-btn"
-                data-review-id="{{ r.id }}"
-                title="Reply as Official"
-              >
-                <i class="bi bi-reply-fill"></i
-                ><span class="d-none d-sm-inline ms-1">Reply</span>
-              </button>
-              <button
-                class="btn btn-sm btn-outline-danger rounded-pill delete-review-btn"
-                data-review-id="{{ r.id }}"
-                title="Delete review"
-              >
-                <i class="bi bi-trash3"></i>
-              </button>
-            </div>
-            {% endif %}
-          </div>
-
-          <p class="text-muted small mb-0 mt-2">{{ r.comment or '' }}</p>
-
-          {% if is_moderator %}
-          <div
-            class="official-review-reply-form d-none mt-2"
-            id="officialReviewReplyForm-{{ r.id }}"
-          >
-            <textarea
-              class="form-control form-control-sm mb-1"
-              rows="2"
-              placeholder="Official reply..."
-            ></textarea>
-            <button
-              class="btn btn-sm btn-primary submit-official-review-reply"
-              data-review-id="{{ r.id }}"
-            >
-              Submit Reply
-            </button>
-          </div>
-          {% endif %}
+          </header>
+          {% if r.comment %}<p class="public-book-review-text">{{ r.comment }}</p>{% endif %}
+          {% if can_moderate_community %}{{ community_controls('review', r.id, remove=can_remove_community, ticket=can_request_community_removal) }}{% endif %}
 
           <div
-            class="review-replies mt-2 ms-3"
+            class="review-replies"
             id="review-replies-{{ r.id }}"
           ></div>
-        </div>
+        </article>
         {% else %}
         <p class="text-muted">No reviews yet. Be the first to review!</p>
         {% endfor %}
       </div>
+      </section>
 
+      <template id="officialReviewReply">{{ official_review_reply(profile=true) }}</template>
       <!-- ==================== DISCUSSION COMMENTS ==================== -->
       <section
         id="discussion"
-        class="mt-5"
+        class="public-book-panel"
+        data-book-panel
+        aria-labelledby="book-discussion-title"
         data-aos="fade-up"
         data-aos-duration="600"
         data-aos-delay="150"
       >
-        <h4 class="fw-bold mb-3">💬 Discussion</h4>
-        <div id="commentsContainer" class="mb-4"></div>
-        {% if user_logged_in %}
+        <h2 id="book-discussion-title">{{ icon('message') }} Discussion</h2>
+        <div id="commentsContainer" class="mb-4" aria-live="polite"></div>
+        {% if user_logged_in and not current_user_is_official %}
         <form id="commentForm" class="mt-3">
           <textarea
             id="commentText"
+            aria-label="Your discussion comment"
             class="form-control"
             rows="3"
             placeholder="Join the discussion..."
@@ -304,7 +261,7 @@ endblock %} {% block og_type %}book{% endblock %}
             Post Comment
           </button>
         </form>
-        {% else %}
+        {% elif not current_user_is_official %}
         <p class="text-muted">
           Please
           <a
@@ -319,17 +276,39 @@ endblock %} {% block og_type %}book{% endblock %}
         </p>
         {% endif %}
       </section>
-    </div>
-  </div>
-
   <!-- Related resources share the homepage's cover, title and action slots. -->
-  {% if related_books %}
-  <section class="mt-5 related-library" aria-labelledby="related-books-heading">
+  <section class="public-book-panel related-library" id="related-books" data-book-panel aria-labelledby="related-books-heading">
     <h2 id="related-books-heading" class="fw-bold mb-4">{{ icon('book') }} Related Books</h2>
-    <div class="row g-3">{% for related in related_books %}<div class="col-6 col-md-4 col-lg-3">{{ book_card(related) }}</div>{% endfor %}</div>
+    {% if related_books %}
+    <div class="public-related-shelf" data-home-shelf>
+      {% for related in related_books %}
+      <article class="public-related-book" data-library-card>
+        <a class="public-related-link" href="{{ url_for('book_detail',slug=related.slug or related.id,book_id=related.id) }}">
+          {% if related.image_url and related.image_url != 'None' %}
+          <img src="{{ related.image_url }}" alt="" loading="lazy" width="120" height="180" data-image-kind="book">
+          {% else %}<span class="public-related-cover" aria-hidden="true">{{ icon('book') }}</span>{% endif %}
+          <span>{{ related.title }}</span>
+        </a>
+        <div class="public-related-meta">
+          {% if related.rating_count and related.avg_rating is not none %}
+          <span class="public-related-rating" aria-label="{{ related.avg_rating }} out of 5 from {{ related.rating_count }} reviews">{{ icon('star-filled') }} {{ related.avg_rating }} <span>({{ '{:,}'.format(related.rating_count) }})</span></span>
+          {% endif %}
+          <button type="button" class="btn shared-preview-trigger" data-book-id="{{ related.id }}" aria-label="Preview {{ related.title }}">{{ icon('play') }}</button>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    <div class="public-related-shelf-controls" data-home-shelf-controls role="group" aria-label="Browse related books" hidden>
+      <button type="button" data-shelf-previous aria-label="Previous related books">{{ icon('chevron-left') }}</button>
+      <span data-shelf-dots></span>
+      <output class="visually-hidden"></output>
+      <button type="button" data-shelf-next aria-label="Next related books">{{ icon('chevron-right') }}</button>
+    </div>
+    {% else %}<p class="text-muted">No related books are available yet.</p>{% endif %}
   </section>
-  {% endif %}
 </div>
+
+{% if related_books %}<script defer src="{{ url_for('static', filename='js/library-home.js', v='20261117-shelves') }}"></script>{% endif %}
 
 <!-- ================== SHARE MODAL ================== -->
 <div id="shareModal" class="share-modal-overlay">
@@ -462,10 +441,6 @@ endblock %} {% block og_type %}book{% endblock %}
 <script>
   // ==================== SAFE USER_LOGGED_IN ====================
   const USER_LOGGED_IN = document.body.dataset.userLoggedIn === "true";
-  const isModerator =
-    document
-      .querySelector('meta[name="is-moderator"]')
-      ?.getAttribute("content") === "true";
 
   // ==================== PROTECTED ACTION HANDLER ====================
   function protectedAction(el, callback) {
@@ -475,15 +450,7 @@ endblock %} {% block og_type %}book{% endblock %}
         callback(e);
         return;
       }
-      const originalHTML = el.innerHTML;
-      el.innerHTML =
-        '<span class="spinner-border spinner-border-sm me-1"></span> Loading...';
-      el.disabled = true;
-      setTimeout(() => {
-        el.innerHTML = originalHTML;
-        el.disabled = false;
-        showAuthModal(window.location.href);
-      }, 500);
+      showAuthModal(window.location.href);
     });
   }
 
@@ -542,19 +509,26 @@ endblock %} {% block og_type %}book{% endblock %}
   if (favBtn)
     protectedAction(favBtn, async () => {
       const id = favBtn.dataset.id;
-      const res = await fetch(`/user/favorite/${id}`, {
-        method: "POST",
-        headers: { "X-Requested-With": "XMLHttpRequest" },
-      });
-      if (res.ok) {
+      if (favBtn.disabled) return;
+      favBtn.disabled = true;
+      const stop = window.DocoDiveBusy?.start(favBtn);
+      try {
+        const res = await fetch(`/user/favorite/${id}`, {
+          method: "POST",
+          headers: { "X-Requested-With": "XMLHttpRequest" },
+        });
+        if (!res.ok || res.redirected) throw Error("Favorites could not be updated. Try again.");
         const icon = favBtn.querySelector("i");
-        icon.classList.toggle("bi-heart-fill");
-        icon.classList.toggle("bi-heart");
-        favBtn.querySelector("span").textContent = icon.classList.contains(
-          "bi-heart-fill",
-        )
-          ? "Favorited"
-          : "Favorite";
+        const saved = favBtn.getAttribute('aria-pressed') !== 'true';
+        icon.classList.toggle('bi-heart-fill', saved);
+        icon.classList.toggle('bi-heart', !saved);
+        favBtn.setAttribute('aria-pressed', String(saved));
+        favBtn.querySelector('span').textContent = saved ? 'Saved to Library' : 'Add to Library';
+      } catch (error) {
+        window.toast?.error(error.message);
+      } finally {
+        stop?.();
+        favBtn.disabled = false;
       }
     });
 
@@ -577,9 +551,13 @@ endblock %} {% block og_type %}book{% endblock %}
     });
 
   // ================== DISCUSSION COMMENTS (with review replies) ==================
-  function loadComments() {
-    fetch(`/book/{{ book.id }}/comments`)
-      .then((r) => r.json())
+  function loadComments(trigger) {
+    const stop = window.DocoDiveBusy?.start(trigger);
+    return fetch(`/book/{{ book.id }}/comments`)
+      .then((response) => {
+        if (!response.ok) throw Error("Discussion is temporarily unavailable.");
+        return response.json();
+      })
       .then((comments) => {
         const reviewRepliesMap = {};
         const normalComments = [];
@@ -611,45 +589,24 @@ endblock %} {% block og_type %}book{% endblock %}
         function renderTree(nodes) {
           let h = "";
           nodes.forEach((c) => {
-            let userHTML = c.is_official
-              ? `<a href="/user/profile/${encodeURIComponent(c.username)}" class="text-decoration-none text-dark fw-bold">
-                            ${escapeHTML(c.username)}
-                            <i class="bi bi-patch-check-fill text-primary ms-1" title="Official Account"></i>
-                        </a>`
-              : `<a href="/user/profile/${encodeURIComponent(c.username)}" class="text-decoration-none text-dark fw-semibold">
-                            ${escapeHTML(c.username)}
-                        </a>`;
+            const userHTML = `<a href="/user/profile/${encodeURIComponent(c.username)}" class="text-decoration-none text-dark fw-semibold official-review-name">
+              ${escapeHTML(c.username)}${window.DocoDiveStaffTick?.(c.staff_badge) || ''}</a>`;
 
-            let modActions = "";
-            if (isModerator) {
-              modActions = `
-                        <div class="mt-1 d-flex gap-2 align-items-center">
-                            <button class="btn btn-sm btn-outline-danger delete-comment-btn" data-comment-id="${c.id}">
-                                <i class="bi bi-trash3"></i> Delete
-                            </button>
-                            <button class="btn btn-sm btn-outline-primary reply-official-btn" data-comment-id="${c.id}">
-                                <i class="bi bi-reply-fill"></i> Reply as Official
-                            </button>
-                            <div class="official-reply-form d-none" id="officialReplyForm-${c.id}" style="width:100%;">
-                                <textarea class="form-control form-control-sm mb-1" rows="2" placeholder="Official reply..."></textarea>
-                                <button class="btn btn-sm btn-primary submit-official-reply" data-comment-id="${c.id}">Submit</button>
-                            </div>
-                        </div>`;
-            }
 
-            h += `<div class="ms-${c.parent_id ? 4 : 0} my-2 p-2 border-start">
+            h += `<div class="ms-${c.parent_id ? 2 : 0} my-2 p-2 border-start" data-moderation-item data-discussion-comment="${c.id}">
                        <div class="d-flex align-items-center gap-2">
                          <img src="${safeURL(c.avatar_url || "/static/images/default-avatar.jpg")}" class="rounded-circle" width="24" height="24">
                          ${userHTML}
                          <small class="text-muted">${escapeHTML(c.created_at)}</small>
                        </div>
-                       <p class="mt-1 mb-1">${escapeHTML(c.comment)}</p>
-                       <button class="btn btn-sm btn-link replyBtn" data-id="${c.id}">Reply</button>
-                       ${modActions}
+                       <p class="mt-1 mb-1" data-official-reply-text>${escapeHTML(c.comment)}</p>
+                       {% if not current_user_is_official %}<button class="btn btn-sm btn-link replyBtn" data-id="${c.id}">Reply</button>
+
                        <div class="replyForm mt-2" style="display:none;">
                            <textarea class="form-control form-control-sm" rows="2" id="replyText${c.id}"></textarea>
                            <button class="btn btn-sm btn-primary mt-1 submitReply" data-parent="${c.id}">Post Reply</button>
                        </div>
+                       {% endif %}
                        ${renderTree(c.children)}
                      </div>`;
           });
@@ -657,12 +614,37 @@ endblock %} {% block og_type %}book{% endblock %}
         }
         document.getElementById("commentsContainer").innerHTML =
           renderTree(roots);
+        const actionTemplate = document.getElementById("communityDiscussionActions");
+        const ownActions = document.getElementById("communityOwnReplyActions");
+        function attachOwnActions(reply, kind, id) {
+          if (!ownActions) return;
+          const controls = ownActions.content.cloneNode(true);
+          controls.querySelectorAll("[data-target]").forEach(button => {button.dataset.target = id; button.dataset.kind = kind;});
+          reply.append(controls);
+        }
+        if (actionTemplate) document.querySelectorAll("[data-discussion-comment]").forEach(item => {
+          const comment = commentMap[item.dataset.discussionComment];
+          if (comment.own_official_reply) {
+            const body = item.querySelector("p");
+            const reply = document.createElement("div");
+            reply.dataset.ownReply = "";
+            body.replaceWith(reply);
+            reply.append(body);
+            attachOwnActions(reply, "comment", comment.id);
+            return;
+          }
+          const controls = actionTemplate.content.cloneNode(true);
+          controls.querySelectorAll("[data-target]").forEach(button => { button.dataset.target = item.dataset.discussionComment; });
+          item.querySelector("p").after(controls);
+        });
 
         document.querySelectorAll(".submitReply").forEach((b) => {
           b.addEventListener("click", function () {
             const parentId = this.dataset.parent;
             const textarea = document.getElementById(`replyText${parentId}`);
-            if (textarea && textarea.value.trim()) {
+            if (textarea && textarea.value.trim() && !b.disabled) {
+              b.disabled = true;
+              const finish = window.DocoDiveBusy?.start(b);
               fetch(`/book/{{ book.id }}/comments`, {
                 method: "POST",
                 headers: {
@@ -671,11 +653,15 @@ endblock %} {% block og_type %}book{% endblock %}
                 },
                 body: JSON.stringify({
                   comment: textarea.value,
-                  parent_id: parentId,
+                  parent_id: Number(parentId),
                 }),
-              }).then(() => {
+              }).then(response => {
+                if (!response.ok || response.redirected) throw Error("Your reply could not be posted.");
                 textarea.value = "";
-                loadComments();
+                return loadComments();
+              }).catch(error => window.toast?.error(error.message)).finally(() => {
+                finish?.();
+                b.disabled = false;
               });
             }
           });
@@ -685,166 +671,81 @@ endblock %} {% block og_type %}book{% endblock %}
         document.querySelectorAll(".review-replies").forEach((div) => {
           const reviewId = parseInt(div.id.replace("review-replies-", ""));
           const replies = reviewRepliesMap[reviewId] || [];
-          let replyHTML = "";
+          div.replaceChildren();
           replies.forEach((c) => {
-            let userHTML = c.is_official
-              ? `<a href="/user/profile/${encodeURIComponent(c.username)}" class="fw-bold text-decoration-none text-dark">
-                                    ${escapeHTML(c.username)}
-                                    <i class="bi bi-patch-check-fill text-primary ms-1"></i>
-                                </a>`
-              : `<a href="/user/profile/${encodeURIComponent(c.username)}" class="fw-semibold text-decoration-none text-dark">
-                                    ${escapeHTML(c.username)}
-                                </a>`;
-            replyHTML += `<div class="ms-2 mt-1 p-1 border-start border-primary">
+            const profile = `/user/profile/${encodeURIComponent(c.username)}`;
+            if (c.is_official) {
+              const reply = document.getElementById("officialReviewReply").content.cloneNode(true);
+              reply.querySelector('.official-review-name').insertAdjacentHTML('beforeend', window.DocoDiveStaffTick?.(c.staff_badge) || '');
+              reply.querySelector("[data-official-reply-profile]").href = profile;
+              reply.querySelector("[data-official-reply-text]").textContent = c.comment;
+              reply.querySelector("[data-official-reply-date]").textContent = c.created_at;
+              if (c.own_official_reply) attachOwnActions(reply.querySelector("[data-own-reply]"), "review", c.id);
+              div.append(reply);
+              return;
+            }
+            div.insertAdjacentHTML("beforeend", `<div class="ms-2 mt-2 p-1 border-start">
                               <img src="${safeURL(c.avatar_url || "/static/images/default-avatar.jpg")}" class="rounded-circle" width="20" height="20">
-                              ${userHTML} <small class="text-muted">${escapeHTML(c.created_at)}</small>
+                              <a href="${profile}" class="fw-semibold text-decoration-none text-dark">${escapeHTML(c.username)}</a>
+                              <small class="text-muted">${escapeHTML(c.created_at)}</small>
                               <p class="mt-1 mb-0 small text-secondary">${escapeHTML(c.comment)}</p>
-                              </div>`;
+                              </div>`);
           });
-          div.innerHTML = replyHTML;
         });
-      });
+      })
+      .catch(() => {
+        const container = document.getElementById("commentsContainer");
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "btn btn-sm btn-outline-primary";
+        retry.textContent = "Retry discussion";
+        retry.addEventListener("click", () => {
+          retry.disabled = true;
+          loadComments(retry);
+        });
+        container.replaceChildren("Discussion is temporarily unavailable. ", retry);
+      }).finally(() => stop?.());
   }
 
   document
     .getElementById("commentForm")
-    ?.addEventListener("submit", function (e) {
+    ?.addEventListener("submit", async function (e) {
+      if (e.defaultPrevented) return;
       e.preventDefault();
-      const text = document.getElementById("commentText").value;
-      fetch(`/book/{{ book.id }}/comments`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Requested-With": "XMLHttpRequest",
-        },
-        body: JSON.stringify({ comment: text, parent_id: null }),
-      }).then(() => {
-        document.getElementById("commentText").value = "";
-        loadComments();
-      });
+      const button = e.submitter || this.querySelector('button[type="submit"]');
+      const input = document.getElementById("commentText");
+      if (!button || button.disabled || !input.value.trim()) return;
+      const submitted = input.value;
+      button.disabled = true;
+      const stop = window.DocoDiveBusy?.start(button);
+      try {
+        const response = await fetch(`/book/{{ book.id }}/comments`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
+          body: JSON.stringify({ comment: submitted, parent_id: null }),
+        });
+        if (!response.ok || response.redirected) throw Error("Your comment could not be posted. Try again.");
+        if (input.value === submitted) input.value = "";
+        await loadComments();
+      } catch (error) {
+        window.toast?.error(error.message);
+      } finally {
+        stop?.();
+        button.disabled = false;
+      }
     });
-  loadComments();
+  document.addEventListener("DOMContentLoaded", () => loadComments(), { once: true });
 
   // ================== PROTECTED REPLY BUTTON (for discussions) ==================
-  document.addEventListener("click", async function (e) {
+  document.addEventListener("click", function (e) {
     if (e.target.matches(".replyBtn") || e.target.closest(".replyBtn")) {
       const btn = e.target.closest(".replyBtn");
       if (!USER_LOGGED_IN) {
-        const origHTML = btn.innerHTML;
-        btn.innerHTML =
-          '<span class="spinner-border spinner-border-sm me-1"></span>';
-        btn.disabled = true;
-        setTimeout(() => {
-          btn.innerHTML = origHTML;
-          btn.disabled = false;
-          showAuthModal(window.location.href);
-        }, 500);
+        showAuthModal(window.location.href);
       } else {
         const form = btn.nextElementSibling;
         form.style.display = form.style.display === "none" ? "block" : "none";
       }
-    }
-
-    if (e.target.closest(".reply-official-review-btn")) {
-      const btn = e.target.closest(".reply-official-review-btn");
-      const reviewId = btn.dataset.reviewId;
-      const form = document.getElementById(
-        `officialReviewReplyForm-${reviewId}`,
-      );
-      if (form) form.classList.toggle("d-none");
-    }
-
-    if (e.target.closest(".submit-official-review-reply")) {
-      const btn = e.target.closest(".submit-official-review-reply");
-      const reviewId = btn.dataset.reviewId;
-      const textarea = document.querySelector(
-        `#officialReviewReplyForm-${reviewId} textarea`,
-      );
-      if (!textarea) return;
-      const replyText = textarea.value.trim();
-      if (!replyText) return;
-      fetch(`/api/review/${reviewId}/reply`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Requested-With": "XMLHttpRequest",
-        },
-        body: JSON.stringify({ reply_text: replyText }),
-      }).then((res) => {
-        if (res.ok) {
-          alert("Reply posted!");
-          textarea.value = "";
-          document
-            .getElementById(`officialReviewReplyForm-${reviewId}`)
-            .classList.add("d-none");
-          loadComments();
-        } else {
-          alert("Failed to post reply.");
-        }
-      });
-    }
-
-    if (e.target.closest(".delete-review-btn")) {
-      const btn = e.target.closest(".delete-review-btn");
-      const reviewId = btn.dataset.reviewId;
-      if (!await toast.confirm("Delete this review?", { title: "Delete Review", confirmText: "Delete", type: "danger" })) return;
-      fetch(`/api/review/${reviewId}/delete`, {
-        method: "POST",
-        headers: { "X-Requested-With": "XMLHttpRequest" },
-      }).then((res) => {
-        if (res.ok) btn.closest(".review-item")?.remove();
-        else alert("Failed to delete review.");
-      });
-    }
-
-    if (e.target.closest(".delete-comment-btn")) {
-      const btn = e.target.closest(".delete-comment-btn");
-      const commentId = btn.dataset.commentId;
-      if (!await toast.confirm("Delete this comment?", { title: "Delete Comment", confirmText: "Delete", type: "danger" })) return;
-      fetch(`/api/comment/${commentId}/delete`, {
-        method: "POST",
-        headers: { "X-Requested-With": "XMLHttpRequest" },
-      }).then((res) => {
-        if (res.ok) btn.closest(".border-start")?.remove();
-        else alert("Failed to delete comment.");
-      });
-    }
-
-    if (e.target.closest(".reply-official-btn")) {
-      const btn = e.target.closest(".reply-official-btn");
-      const commentId = btn.dataset.commentId;
-      const form = document.getElementById(`officialReplyForm-${commentId}`);
-      if (form) form.classList.toggle("d-none");
-    }
-
-    if (e.target.closest(".submit-official-reply")) {
-      const btn = e.target.closest(".submit-official-reply");
-      const commentId = btn.dataset.commentId;
-      const textarea = document.querySelector(
-        `#officialReplyForm-${commentId} textarea`,
-      );
-      if (!textarea) return;
-      const replyText = textarea.value.trim();
-      if (!replyText) return;
-      fetch(`/api/comment/${commentId}/reply`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Requested-With": "XMLHttpRequest",
-        },
-        body: JSON.stringify({ reply_text: replyText }),
-      }).then((res) => {
-        if (res.ok) {
-          alert("Reply posted!");
-          textarea.value = "";
-          document
-            .getElementById(`officialReplyForm-${commentId}`)
-            .classList.add("d-none");
-          loadComments();
-        } else {
-          alert("Failed to post reply.");
-        }
-      });
     }
   });
 
@@ -852,18 +753,32 @@ endblock %} {% block og_type %}book{% endblock %}
   document
     .getElementById("reviewForm")
     ?.addEventListener("submit", async function (e) {
+      if (e.defaultPrevented) return;
       e.preventDefault();
-      const data = new FormData(this);
-      const res = await fetch(`/book/{{ book.id }}/review`, {
-        method: "POST",
-        body: data,
-        headers: { "X-Requested-With": "XMLHttpRequest" },
-      });
-      if (res.ok) location.reload();
+      const button = e.submitter || this.querySelector('button[type="submit"]');
+      if (!button || button.disabled) return;
+      const problem = this.querySelector('.public-review-error');
+      problem.hidden = true;
+      button.disabled = true;
+      const stop = window.DocoDiveBusy?.start(button);
+      try {
+        const res = await fetch(`/book/{{ book.id }}/review`, {
+          method: "POST", body: new FormData(this), headers: { "X-Requested-With": "XMLHttpRequest" },
+        });
+        const result = !res.redirected && res.headers.get('Content-Type')?.includes('application/json') ? await res.json() : null;
+        if (!res.ok || result?.success !== true) throw Error(result?.error || "Your review could not be saved. Try again.");
+        location.reload();
+      } catch (error) {
+        problem.textContent = error.message;
+        problem.hidden = false;
+        if (this.closest('dialog')?.open) problem.focus();
+        stop?.();
+        button.disabled = false;
+      }
     });
 </script>
 {% endblock %} {% block scripts %}
-<meta name="is-moderator" content="{{ is_moderator|default(false)|tojson }}" />
+<script defer src="{{ url_for('static', filename='js/book-detail-sections.js', v='20261128-review-viewport') }}"></script>
 <style>
   /* ========== RELATED BOOKS ========== */
   .related-book-card {
@@ -954,6 +869,19 @@ endblock %} {% block og_type %}book{% endblock %}
     display: block;
   }
   @media (max-width: 576px) { .book-detail-cover { max-height: 320px; } }
+
+  .book-detail-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .book-detail-actions .btn {
+    min-height: 44px;
+    gap: .4rem;
+    padding-inline: 1.15rem;
+    white-space: nowrap;
+  }
+  .book-detail-actions .favorite-btn[aria-pressed="true"] { background: var(--ui-warning-soft); }
+  @media (max-width: 575px) {
+    .book-detail-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    body[data-public-site] .book-detail-actions .btn { padding-inline: .5rem !important; }
+  }
 
   /* ===== REVIEWS RESPONSIVE ===== */
   .review-item {

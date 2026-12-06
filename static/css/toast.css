@@ -131,6 +131,13 @@
       .toast-modal-confirm-danger:hover { background: #b91c1c; }
       .toast-modal-confirm-warning { background: #f59e0b; border-color: #f59e0b; }
       .toast-modal-confirm-warning:hover { background: #d97706; }
+      .toast-modal-actions button:focus-visible { outline: 3px solid var(--ui-focus, #3656be); outline-offset: 2px; }
+      html[data-bs-theme="dark"] .toast-modal { background: var(--ui-surface); border: 1px solid var(--ui-line); }
+      html[data-bs-theme="dark"] .toast-modal-title { color: var(--ui-text); }
+      html[data-bs-theme="dark"] .toast-modal-msg { color: var(--ui-muted); }
+      html[data-bs-theme="dark"] .toast-modal-cancel {
+        background: var(--ui-surface-alt); color: var(--ui-text); border-color: var(--ui-line);
+      }
 
       @media (max-width: 576px) {
         .toast-container.toast-top-right,

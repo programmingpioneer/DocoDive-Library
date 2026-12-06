@@ -1,0 +1,29 @@
+<section class="studio-panel studio-chart" data-studio-chart="{{ studio_chart_scope }}" data-chart-style="line"{% if studio_chart_scope=='upload' %} data-compact-chart{% endif %}{% if studio_chart_user_id is defined %} data-user-id="{{ studio_chart_user_id }}"{% endif %} aria-labelledby="chart-title-{{ studio_chart_scope }}">
+  <div class="studio-panel-heading"><div><span class="studio-eyebrow">RECORDED INSIGHTS</span><h2 id="chart-title-{{ studio_chart_scope }}">{{ icon('chart') }} {{ {'dashboard':'Library activity','users':'Member insights','deletions':'Deletion requests','tracking':'Community activity','books':'Catalogue insights','upload':'Upload activity','approvals':'Approval queue','official':'Official account activity','activity':'Member activity'}.get(studio_chart_scope,'Activity') }}</h2></div>
+    <div class="studio-chart-controls"><label>View<select class="form-select" data-chart-metric aria-label="Graph metric" disabled><option>Loading views</option></select></label>
+      {% if studio_chart_scope=='tracking' and days is defined %}
+      <input type="hidden" data-chart-period value="{{ days }}">
+      <form method="get" action="{{ url_for('admin.tracking') }}" class="studio-tracking-period" aria-label="Activity period">
+        <div class="studio-field"><label for="tracking-range">Period</label><select class="form-select" name="days" id="tracking-range">
+          {% for range in ['7','30','90'] %}<option value="{{ range }}"{% if range==days %} selected{% endif %}>Last {{ range }} days</option>{% endfor %}
+        </select></div>
+        <input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="day" value="{{ day }}"><input type="hidden" name="size" value="{{ size }}">
+        <button class="btn btn-secondary" type="submit">Update</button>
+      </form>
+      {% else %}<label>Period<select class="form-select" data-chart-period aria-label="Graph period"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></label>{% endif %}
+    </div>
+  </div>
+
+  <div class="studio-chart-plot" aria-busy="true">
+    <div class="studio-chart-skeleton" aria-hidden="true"><span class="studio-skeleton-block"></span><span class="studio-skeleton-block"></span><span class="studio-skeleton-block"></span><span class="studio-skeleton-block"></span><span class="studio-skeleton-block"></span></div>
+    <svg class="studio-chart-svg" viewBox="0 0 900 240" role="group" aria-label="Recorded data graph" hidden></svg>
+    <div class="studio-chart-message" hidden>{{ icon('chart') }}<p data-chart-message></p><button class="btn btn-secondary" data-chart-retry type="button" hidden>{{ icon('refresh') }}Retry</button></div>
+    <div class="studio-chart-tooltip" role="status" hidden></div>
+  </div>
+  {% if studio_chart_scope=='tracking' %}
+  <noscript><style>.studio-tracking :is(.studio-chart-plot,.studio-chart-caption,.studio-chart-data,.studio-chart-controls > label){display:none}</style><p class="studio-data-note">The chart uses JavaScript. The overview totals and member activity remain available.</p></noscript>
+  {% endif %}
+  <div class="studio-chart-caption"><span class="studio-data-note" data-chart-status role="status" aria-live="polite">Loading recorded insights…</span></div>
+  {% if studio_chart_scope=='dashboard' %}<ul class="studio-dashboard-legend" data-chart-legend hidden aria-label="Graph series"></ul>{% endif %}
+  <details class="studio-chart-data"><summary>{{ icon('grid') }}View exact data</summary><p class="studio-chart-description studio-data-note"></p><p class="studio-data-note" data-chart-note></p><div class="table-responsive" tabindex="0" aria-label="Graph data table"><table class="table studio-table"><caption class="visually-hidden">Exact values displayed in the graph</caption><thead><tr data-chart-headings><th scope="col">Label</th><th scope="col">Value</th></tr></thead><tbody data-chart-rows></tbody></table></div></details>
+</section>

@@ -16,6 +16,19 @@
   const username = document.getElementById('usernameInput');
   const usernameCheck = document.getElementById('usernameCheck');
   const usernameError = document.getElementById('usernameError');
+  const bio = document.getElementById('profileBio');
+  const bioCount = document.getElementById('profileBioCount');
+  const linksSection = document.getElementById('editProfileLinks');
+  if (linksSection && window.matchMedia('(max-width: 767px)').matches) linksSection.open = false;
+  form.addEventListener('invalid', event => {
+    const section = event.target.closest('details');
+    if (section) section.open = true;
+  }, true);
+  if (bio && bioCount) {
+    const updateCount = () => { bioCount.textContent = `${bio.value.length} / ${bio.maxLength}`; };
+    bio.addEventListener('input', updateCount);
+    updateCount();
+  }
   const platforms = ['Facebook', 'Twitter', 'LinkedIn', 'GitHub', 'Instagram', 'YouTube', 'Website'];
   let rowCount = 0;
   let availabilityRevision = 0;

@@ -1,0 +1,15 @@
+{% from 'admin/_icons.html' import icon %}
+
+{% macro support_brand() %}
+<a class="support-mobile-brand" href="{{ url_for('team.dashboard') }}" aria-label="DocoDive Official Support overview">
+  <span class="studio-brand-mark">{{ icon('shield') }}</span><span>DocoDive<small>Official Support</small></span>
+</a>
+{% endmacro %}
+
+{% macro shortcuts(current, inbox_preview=none) %}
+<nav class="support-shortcuts" aria-label="Support shortcuts">
+  {% for endpoint,label,glyph,key in [('team.dashboard','Overview','grid','overview'),('team.inbox','Inbox','inbox','inbox'),('team.support_tickets','Tickets','inbox','tickets'),('team.reports','Reports','chart','reports')] %}
+  <a href="{{ inbox_preview if key=='inbox' and inbox_preview else url_for(endpoint) }}"{% if key==current %} aria-current="page"{% endif %}>{{ icon(glyph) }}{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endmacro %}

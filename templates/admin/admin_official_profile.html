@@ -1,13 +1,88 @@
-{% extends 'admin/admin_base.html' %}{% block content %}
-<div class="studio-section-heading"><div><span class="studio-eyebrow">COMMUNITY IDENTITY</span><h1>Official community profile</h1><p class="text-muted">The public identity representing DocoDive across its community.</p></div><a class="btn btn-outline-secondary" href="{{ url_for('admin.admin_dashboard') }}"><i class="bi bi-arrow-left" aria-hidden="true"></i>Back to overview</a></div>
-<div class="studio-official-grid"><section class="studio-panel studio-official-card">{% if official_user %}<span class="studio-status is-success">Official account</span><div class="studio-official-avatar"><img src="{{ official_user[2] or url_for('static',filename='images/default-avatar.jpg') }}" alt="" width="90" height="90"></div><h2>{{ official_user[1] }}</h2><p class="text-muted">@{{ official_user[1] }}</p><p>The current public community account. Its identity is used for official replies and library contributions.</p><div class="studio-actions"><a class="btn btn-outline-primary" href="{{ url_for('user_profile',username=official_user[1]) }}"><i class="bi bi-eye" aria-hidden="true"></i>Public profile</a><a class="btn btn-primary" href="{{ url_for('admin.edit_user',user_id=official_user[0]) }}"><i class="bi bi-pencil" aria-hidden="true"></i>Edit profile</a></div>{% else %}<span class="studio-empty-symbol"><i class="bi bi-person-badge" aria-hidden="true"></i></span><h2>No official account</h2><p>Select an existing verified account to represent DocoDive.</p>{% endif %}</section>
-<section class="studio-official-stats" aria-label="Official account statistics">{% if official_user %}{% for label,id,icon,endpoint in [('Books uploaded','offUploads','book','admin.admin_books_list'),('Public comments','offComments','chat-square-text','admin.moderation_panel'),('Community points','offPoints','trophy','admin.leaderboard_manage')] %}<a href="{{ url_for(endpoint) }}" class="studio-stat"><span>{{ label }}</span><strong id="{{ id }}">—</strong><i class="bi bi-{{ icon }} studio-stat-icon" aria-hidden="true"></i><small>Explore records <i class="bi bi-arrow-right" aria-hidden="true"></i></small></a>{% endfor %}<p id="official-stats-status" class="studio-data-note" role="status">Loading account statistics…</p><button id="official-stats-retry" type="button" class="btn btn-outline-primary" hidden>Retry statistics</button>{% else %}<div class="studio-inline-note">An official account must be selected before statistics are available.</div>{% endif %}</section></div>
-<section class="studio-panel studio-official-transfer"><div class="studio-section-heading"><div><span class="studio-eyebrow">OWNER CONTROLS</span><h2>Change the official representative</h2><p class="text-muted">Choose an existing verified member by username.</p></div><span class="studio-policy-badge"><i class="bi bi-shield-lock" aria-hidden="true"></i>Owner access required</span></div><form method="post" class="studio-official-transfer-form" data-confirm="Transfer ownership and official identity to this verified account? Your current Studio access may end."><input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}"><div><label for="official-username">Existing username</label><input class="form-control" id="official-username" name="username" required maxlength="30" placeholder="Enter a verified member's username"></div><button class="btn btn-primary" type="submit"><i class="bi bi-person-check" aria-hidden="true"></i>Set official account</button></form><p class="studio-data-note">Find the member in the <a href="{{ url_for('admin.list_users') }}">Users directory</a> before transferring ownership.</p><div class="studio-transfer-warning"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i><div><strong>Review the account carefully</strong><p>This transfers the official identity and ownership. Your current Studio access may end after the transfer.</p></div></div></section>
+{% extends 'admin/admin_base.html' %}
+{% from 'user/_official_review_reply.html' import verified_tick %}
+{% block title %}Official account · DocoDive Studio{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/studio-official.css',v='20261125-a12') }}">{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/studio-official.js',v='20261125-a12') }}"></script>{% endblock %}
+{% block content %}
+<div class="studio-official">
+  <header class="studio-section-heading studio-official-heading"><div><h1>{{ icon('shield') }} Official account</h1><p>Manage the public identity behind DocoDive’s replies and library contributions.</p></div><a class="btn btn-secondary" href="/official-support/">{{ icon('external') }} Open Official Support</a></header>
+
+  {% if official_user %}
+  <section class="studio-official-banner" aria-labelledby="official-banner-title">
+    <div><h2 id="official-banner-title">DocoDive Official {{ verified_tick('admin' if official_user.verified else none) }}</h2>
+      {% if official_user.bio %}<p>{{ official_user.bio }}</p>{% else %}<p>The official DocoDive community account.</p>{% endif %}</div>
+    <span class="studio-official-mark" aria-hidden="true">{{ icon('shield') }}</span>
+  </section>
+
+  <div class="studio-official-grid">
+    <section class="studio-panel studio-official-records" aria-labelledby="official-records-title" data-official-stats="{{ url_for('admin.official_stats',user_id=official_user.id) }}">
+      <h2 id="official-records-title">{{ icon('grid') }} Account records</h2>
+      <dl class="studio-official-metrics">
+        {% for key,label,glyph,tone in [('uploads','Books uploaded','book','blue'),('comments','Public comments','message','purple'),('points','Community points','trophy','gold')] %}
+        <div data-tone="{{ tone }}"><dt><span class="studio-metric-icon">{{ icon(glyph) }}</span>{{ label }}</dt><dd data-stat="{{ key }}">—</dd></div>
+        {% endfor %}
+      </dl>
+      <p class="studio-data-note" data-stat-status role="status"></p><button type="button" class="btn btn-secondary" data-stat-retry hidden>{{ icon('refresh') }} Retry records</button>
+      <noscript><p class="studio-data-note">Enable JavaScript to load the account totals. Recorded activity appears below.</p></noscript>
+    </section>
+
+    <details class="studio-panel studio-official-disclosure studio-official-person" open data-official-disclosure>
+      <summary>{{ icon('users') }}<span><strong>Current representative</strong><small>@{{ official_user.username }}</small></span>{{ icon('chevron-down') }}</summary>
+      <div class="studio-official-content">
+        <h2>{{ icon('users') }} Current representative</h2>
+        <div class="studio-official-identity">
+          <img src="{{ official_user.avatar or url_for('static',filename='images/avatar-fallback.svg') }}" data-image-fallback="{{ url_for('static',filename='images/avatar-fallback.svg') }}" alt="" width="68" height="68">
+          <div><h3>{{ official_user.display_name }} {{ verified_tick('admin' if official_user.verified else none) }}</h3><p>@{{ official_user.username }}</p>
+            {% if official_user.verified %}<span class="badge" data-status="verified">Verified official account</span>{% endif %}</div>
+        </div>
+        <div class="studio-actions"><a class="btn btn-secondary" href="{{ url_for('user_profile',username=official_user.username) }}">{{ icon('eye') }} View public profile</a><a class="btn btn-primary" href="{{ url_for('admin.edit_official_profile') }}">{{ icon('edit') }} Edit profile</a></div>
+      </div>
+    </details>
+  </div>
+
+  <details class="studio-panel studio-official-disclosure studio-official-activity" open data-official-disclosure>
+    <summary>{{ icon('activity') }}<span><strong>Official account activity</strong><small>Recorded contributions and profile history</small></span>{{ icon('chevron-down') }}</summary>
+    <div class="studio-official-content studio-official-activity-grid">
+      {% set studio_chart_scope='official' %}{% include 'admin/_page_chart.html' %}
+      <section class="studio-panel studio-official-summary" aria-labelledby="official-activity-heading">
+        <h2 id="official-activity-heading">{{ icon('activity') }} Activity summary</h2>
+        <p>Last 30 days · UTC</p>
+        {% if summary and summary|length == 3 %}
+          <dl class="studio-detail-list">
+          {% for label,count in [('Books added',summary[0]),('Public comments',summary[1]),('Recorded staff replies',summary[2])] %}
+            <div><dt>{{ label }}</dt><dd>{{ '{:,}'.format(count|int) }}</dd></div>
+          {% endfor %}
+          </dl>
+        {% else %}<p class="studio-data-note">Activity totals are unavailable.</p>{% endif %}
+        <h3>Profile history</h3>
+        {% if history %}<ul class="studio-official-history">
+        {% for event,stamp in history %}<li><span>{{ 'Ownership transferred' if event=='owner_transferred' else 'Profile updated' }}</span><time>{{ stamp }}</time></li>{% endfor %}
+        </ul>
+        {% else %}<p class="studio-data-note">{{ 'No retained profile events for this account.' if history is not none else 'Profile history is unavailable.' }}</p>{% endif %}
+      </section>
+    </div>
+  </details>
+  {% else %}
+  <section class="studio-panel studio-empty"><h2>{{ icon('user') }} Official account unavailable</h2><p>The representative’s details are currently unavailable.</p></section>
+  {% endif %}
+
+  <details class="studio-panel studio-official-disclosure" open data-official-disclosure>
+    <summary>{{ icon('settings') }}<span><strong>Owner controls</strong><small>Change the representative</small></span>{{ icon('chevron-down') }}</summary>
+    <div class="studio-official-content">
+      <div class="studio-panel-heading">
+        <div><span class="studio-eyebrow">OWNER CONTROLS</span><h2>{{ icon('settings') }} Change the representative</h2><p>Choose an existing verified account by username.</p></div>
+        <span class="studio-status">{{ icon('lock') }} Owner access required</span>
+      </div>
+      <div class="studio-inline-note">{{ icon('info') }} <span><strong>Review the account before transferring.</strong> This transfers official identity and ownership. Your current Studio access may end.</span></div>
+      <form method="post" class="studio-official-transfer" data-confirm="Transfer ownership and official identity to this verified account? Your current Studio access may end.">
+        <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+        <div class="studio-field"><label for="official-username">Existing username</label><input class="form-control" id="official-username" name="username" required maxlength="30" aria-describedby="official-transfer-help"></div>
+        <div class="studio-field"><label for="confirm-username">Type the exact username again</label><input class="form-control" id="confirm-username" name="confirm_username" required maxlength="30" autocomplete="off"></div>
+        <button class="btn btn-primary" type="submit">{{ icon('users') }} Transfer official account</button>
+      </form>
+      <p id="official-transfer-help" class="studio-data-note">Find the member in the <a href="{{ url_for('admin.list_users') }}">Users directory</a> before transferring ownership.</p>
+    </div>
+  </details>
+  <a class="btn btn-secondary studio-official-support-mobile" href="/official-support/">{{ icon('external') }} Open Official Support</a>
+</div>
 {% endblock %}
-{% block scripts %}{% if official_user %}<script>
-(()=>{
- const status=document.getElementById('official-stats-status'),retry=document.getElementById('official-stats-retry');
- const load=async()=>{retry.hidden=true;status.textContent='Loading account statistics…';try{if(!navigator.onLine)throw Error('You are offline. Reconnect to load account statistics.');const response=await fetch({{ url_for('admin.official_stats',user_id=official_user[0])|tojson }});if(response.redirected||!response.ok)throw Error('Account statistics could not be loaded.');const data=await response.json();for(const [key,id] of [['uploads','offUploads'],['comments','offComments'],['points','offPoints']])document.getElementById(id).textContent=Number(data[key]||0).toLocaleString();status.textContent='Account statistics updated.';}catch(error){for(const id of ['offUploads','offComments','offPoints'])document.getElementById(id).textContent='Unavailable';status.textContent=error.message;retry.hidden=false;}};
- retry.addEventListener('click',load);load();
-})();
-</script>{% endif %}{% endblock %}

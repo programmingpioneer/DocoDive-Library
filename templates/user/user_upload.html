@@ -2,7 +2,7 @@
 {% from 'user/_icons.html' import icon %}
 {% from 'shared/_skeleton.html' import list_skeleton %}
 {% block title %}Upload a Book | DocoDive{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/upload.css',v='20261105-final-2') }}">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/upload.css',v='20261117-history') }}">{% endblock %}
 {% block content %}
 <div class="container upload-page" id="readerUploadPage">
   <a class="upload-back" href="/books">{{ icon('arrow-left') }} Back to the library</a>
@@ -56,8 +56,27 @@
     </aside>
   </div>
 
-  <section class="upload-history" id="your-uploads" aria-labelledby="yourUploadsTitle"><header><div><p class="upload-kicker">YOUR CONTRIBUTIONS</p><h2 id="yourUploadsTitle">Your Uploads <span id="uploadsCount" aria-live="polite"></span></h2><p>Refresh to see the latest review status.</p></div><button class="upload-button upload-button-light" type="button" id="refreshUploadsBtn" data-refresh-uploads>{{ icon('refresh') }} Refresh</button></header><div class="upload-status-key"><span class="upload-status-pending">{{ icon('clock') }} Pending review</span><span class="upload-status-approved">{{ icon('check-circle') }} Approved</span><span class="upload-status-rejected">{{ icon('info') }} Rejected</span></div><p id="uploadsListStatus" class="upload-list-status" role="status" hidden></p><div id="pending-uploads-list" class="upload-history-list" aria-live="polite">{{ list_skeleton(3) }}<span class="experience-sr-only">Loading your uploads…</span></div><noscript><p class="upload-help">Enable JavaScript to view your submission history here.</p></noscript></section>
+  <section class="upload-history" id="your-uploads" aria-labelledby="yourUploadsTitle">
+    <header><div><p class="upload-kicker">YOUR CONTRIBUTIONS</p><h2 id="yourUploadsTitle">Your Uploads <span id="uploadsCount" aria-live="polite"></span></h2><p>Refresh to see the latest review status.</p></div><button class="upload-button upload-button-light" type="button" id="refreshUploadsBtn" data-refresh-uploads>{{ icon('refresh') }} Refresh</button></header>
+    <a class="upload-back" href="/user/contributions">{{ icon('file') }} Open contributions {{ icon('arrow-right') }}</a>
+    <div class="upload-status-key" id="uploadHistoryFilters" role="group" aria-label="Filter your uploads">
+      {% for value, label, glyph in [('all','All uploads','file'),('pending','Pending review','clock'),('approved','Approved','check-circle'),('rejected','Rejected','info')] %}
+        <button type="button" class="upload-status-{{ value }}" data-upload-history-status="{{ value }}" aria-controls="pending-uploads-list" aria-pressed="{{ 'true' if value == 'all' else 'false' }}">{{ icon(glyph) }} {{ label }} <strong data-upload-history-count></strong></button>
+      {% endfor %}
+    </div>
+    <p id="uploadsListStatus" class="upload-list-status" role="status" hidden></p>
+    <div id="pending-uploads-list" class="upload-history-list" aria-live="polite" aria-busy="true">{{ list_skeleton(5) }}<span class="experience-sr-only">Loading your uploads…</span></div>
+    <nav id="uploadsPagination" class="upload-history-pagination" aria-label="Upload history pages" hidden>
+      <p id="uploadsRange" class="upload-history-range" role="status"></p>
+      <div class="upload-history-page-controls">
+        <button type="button" id="uploadsPreviousBtn" class="upload-button upload-button-light" aria-label="Previous page of your uploads" aria-controls="pending-uploads-list" disabled>{{ icon('arrow-left') }} Previous</button>
+        <span id="uploadsPageInfo" class="upload-history-page-info" aria-current="page">Page 1 of 1</span>
+        <button type="button" id="uploadsNextBtn" class="upload-button upload-button-light" aria-label="Next page of your uploads" aria-controls="pending-uploads-list" disabled>Next {{ icon('arrow-right') }}</button>
+      </div>
+    </nav>
+    <noscript><p class="upload-help">Enable JavaScript to view your submission history here.</p></noscript>
+  </section>
   <template id="uploadRowIcon">{{ icon('file') }}</template><template id="uploadEmptyIcon">{{ icon('upload') }}</template>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static',filename='js/upload.js',v='20261101-1') }}" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='js/upload.js',v='20261117-history') }}" defer></script>{% endblock %}

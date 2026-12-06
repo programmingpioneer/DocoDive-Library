@@ -1,4 +1,5 @@
 {% extends 'user/_lesson_base.html' %}
+{% from 'user/_learning_storage.html' import learning_storage_key with context %}
 {% from 'user/_icons.html' import icon %}
 {% block title %}Java Practice & Coding Challenges | DocoDive{% endblock %}
 {% block meta_description %}Practice Java with interactive coding challenges, debugging tasks, output prediction, and quizzes from beginner to advanced.{% endblock %}
@@ -272,9 +273,9 @@
 {% block scripts %}
 <script>
   const PRACTICE_DATA = {{ practice_items|tojson }};
-  const LS_SPACED = 'doco_java_spaced_rep';
-  const LS_MISTAKES = 'doco_java_mistakes';
-  const LS_TOPICS = 'doco_java_topic_stats';
+  const LS_SPACED = {{ learning_storage_key('doco_java_spaced_rep')|tojson }};
+  const LS_MISTAKES = {{ learning_storage_key('doco_java_mistakes')|tojson }};
+  const LS_TOPICS = {{ learning_storage_key('doco_java_topic_stats')|tojson }};
 
   let currentLevel = 'beginner';
   let currentTopic = '';

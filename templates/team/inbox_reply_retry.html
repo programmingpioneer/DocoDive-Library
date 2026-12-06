@@ -1,0 +1,13 @@
+{% extends 'team/base.html' %}
+{% from 'team/_inbox_composer.html' import inbox_composer with context %}
+{% block title %}Retry Official reply · DocoDive{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/support-inbox.css',v='20261126-s01') }}">{% endblock %}
+{% block content %}
+<section class="studio-panel" aria-labelledby="retry-reply-title">
+  <h1 id="retry-reply-title">Retry Official reply</h1>
+  <p>Your draft is ready to retry.</p>
+  {{ inbox_composer(reply_kind,target,draft,composer_key,reply_error) }}
+  <p><a href="{{ url_for('team.inbox',kind=source,item=target) }}">Return to conversation</a></p>
+</section>
+{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/support-inbox.js',v='20261126-s01') }}"></script>{% endblock %}

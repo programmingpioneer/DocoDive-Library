@@ -1,0 +1,150 @@
+{% extends 'team/base.html' %}
+{% from 'shared/_navbar_avatar.html' import navbar_avatar %}
+{% from 'user/_official_review_reply.html' import verified_tick %}
+{% from 'team/_inbox_composer.html' import inbox_composer with context %}
+{% set labels={'suggestions':'Suggestions','reviews':'Reviews','comments':'Questions'} %}
+{% set glyphs={'suggestions':'lightbulb','reviews':'star','comments':'message'} %}
+{% set item=selected_conversation %}
+{% set current_filters=dict(kind=inbox.kind,q=inbox.q,status=inbox.status,days=inbox.days,day=inbox.day,sort=inbox.sort,page=page) %}
+{% set back=url_for('team.inbox',**current_filters) %}
+{% macro preserved_draft(text) %}
+  {% if text %}<label class="inbox-preserved-draft">Your unsent draft<textarea class="form-control" rows="3" readonly>{{ text }}</textarea></label>{% endif %}
+{% endmacro %}
+{% block title %}Community inbox · DocoDive Official Support{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/support-inbox.css',v='20261126-s01') }}">{% endblock %}
+{% block drawer_controls %}<button type="button" class="studio-icon-button inbox-drawer-close" data-studio-drawer-close aria-label="Close navigation">{{ icon('x') }}</button>{% endblock %}
+{% block breadcrumb %}
+  <span class="inbox-crumb">Official Support {{ icon('chevron-right') }} <strong>Community inbox</strong></span>
+  <a class="inbox-mobile-brand" href="{{ url_for('team.dashboard') }}" aria-label="DocoDive Official Support overview"><span class="studio-brand-mark">{{ icon('shield') }}</span><span>DocoDive<small>Official Support</small></span></a>
+{% endblock %}
+{% block header_tools %}
+<form class="inbox-header-search" role="search" action="{{ url_for('team.inbox') }}">
+  <input type="hidden" name="kind" value="{{ inbox.kind }}">
+  <label class="visually-hidden" for="inbox-top-search">Search the community inbox</label>
+  <input type="search" id="inbox-top-search" name="q" value="{{ inbox.q }}" maxlength="100" placeholder="Search the community inbox">
+  <button type="submit" class="studio-icon-button" aria-label="Search inbox">{{ icon('search') }}</button>
+</form>
+{% endblock %}
+{% block bottom_navigation %}
+<nav class="inbox-bottom-nav" aria-label="Support shortcuts">
+  {% for endpoint,label,glyph in [('team.dashboard','Overview','grid'),('team.inbox','Inbox','inbox'),('team.support_tickets','Tickets','inbox'),('team.reports','Reports','chart')] %}
+  <a href="{{ url_for(endpoint) }}"{% if endpoint=='team.inbox' %} aria-current="page"{% endif %}>{{ icon(glyph) }}{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endblock %}
+{% block content %}
+<div class="inbox-page{% if inbox.item %} inbox-page--detail{% endif %}">
+  <header class="inbox-banner">
+    <div><h1>Community inbox</h1><p>Review community feedback and respond as DocoDive Official.</p></div>
+    <div class="inbox-banner-art" aria-hidden="true">{{ icon('message') }}{{ icon('check') }}</div>
+    <a class="btn btn-secondary" href="{{ url_for('team.dashboard') }}">{{ icon('arrow-left') }} Support overview</a>
+  </header>
+  <section class="inbox-metrics" aria-label="{{ labels[inbox.kind] }} inbox metrics">
+    {% for key,label,glyph,tone in [('conversations','Conversations','inbox','purple'),('replied_today','Recorded replies today','message','purple'),('pending','Awaiting reply','clock','gold'),('referred','Escalated to Studio','layers','teal')] %}
+    <div data-tone="{{ tone }}"><span class="inbox-metric-icon">{{ icon(glyph) }}</span><span>{{ label }}</span><strong>{{ inbox_stats[key] if inbox_stats[key] is not none else 'Unavailable' }}</strong></div>
+    {% endfor %}
+  </section>
+  <div class="inbox-split">
+    <section class="studio-panel inbox-list" aria-labelledby="conversation-list-title">
+      <div class="inbox-list-head"><h2 id="conversation-list-title" tabindex="-1">{{ icon('inbox') }} Conversations</h2><span class="inbox-chip">{{ total }} matching</span></div>
+      <nav class="inbox-tabs" aria-label="Conversation type">
+        {% for key,label in labels.items() %}<a href="{{ url_for('team.inbox',kind=key) }}"{% if key==inbox.kind %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+      </nav>
+      <form class="inbox-filters" method="get" action="{{ url_for('team.inbox') }}">
+        <input type="hidden" name="kind" value="{{ inbox.kind }}">
+        <div class="inbox-search-row">
+          <label class="visually-hidden" for="inbox-search">Search conversations</label>
+          <input id="inbox-search" class="form-control" type="search" name="q" value="{{ inbox.q }}" maxlength="100" placeholder="Search conversations">
+          <button class="btn btn-primary" type="submit">{{ icon('search') }} Search</button>
+        </div>
+        <details{% if inbox.status or inbox.day or inbox.days or inbox.sort=='oldest' %} open{% endif %}>
+          <summary>{{ icon('filter') }} Filters</summary>
+          <div class="inbox-filter-fields">
+            <label>Reply status<select class="form-select" name="status"><option value="">All statuses</option>{% for key,label in [('pending','Awaiting reply'),('replied','Replied')] %}<option value="{{ key }}"{% if inbox.status==key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+            <label>Period<select class="form-select" name="days"><option value="">All time</option>{% for n in ('7','30','90') %}<option value="{{ n }}"{% if inbox.days==n %} selected{% endif %}>Last {{ n }} days</option>{% endfor %}</select></label>
+            <label>Exact day (UTC)<input class="form-control" type="date" name="day" value="{{ inbox.day }}"></label>
+            <label>Order<select class="form-select" name="sort"><option value="newest">Newest first</option><option value="oldest"{% if inbox.sort=='oldest' %} selected{% endif %}>Oldest first</option></select></label>
+            <button class="btn btn-secondary" type="submit">Apply filters</button><a href="{{ url_for('team.inbox',kind=inbox.kind) }}">Clear filters</a>
+          </div>
+        </details>
+      </form>
+      <ul class="inbox-conversations">
+      {% for row in conversations %}
+        <li><a href="{{ url_for('team.inbox',item=row.id,_anchor='selected-conversation',**current_filters) }}"{% if item and item.id==row.id %} aria-current="true"{% endif %}>
+          {{ navbar_avatar(row.author.avatar,row.author.name) }}
+          <span class="inbox-row-content"><strong>{{ row.title }}</strong><span class="inbox-reader">{{ row.author.name }}</span><span class="inbox-preview">{{ row.body or 'Rating only' }}</span><small>{{ row.stamp|string|truncate(16,true,'') }} UTC</small></span>
+          <span class="inbox-chip{% if row.replied %} inbox-chip--answered{% endif %}">{{ 'Replied' if row.replied else 'Open' }}</span>
+        </a></li>
+      {% else %}<li class="inbox-empty">{{ icon('inbox') }} No matching conversations. <a href="{{ url_for('team.inbox',kind=inbox.kind) }}">Clear filters</a></li>{% endfor %}
+      </ul>
+      {% if pages>1 %}<nav class="inbox-pagination" aria-label="Inbox pagination">
+        {% if page>1 %}<a href="{{ url_for('team.inbox',**dict(current_filters,page=page-1)) }}">Previous</a>{% endif %}
+        <span>Page {{ page }} of {{ pages }}</span>
+        {% if page<pages %}<a href="{{ url_for('team.inbox',**dict(current_filters,page=page+1)) }}">Next</a>{% endif %}
+      </nav>{% endif %}
+    </section>
+    <article class="studio-panel inbox-detail" aria-labelledby="selected-conversation">
+      <a class="inbox-back" href="{{ back }}#conversation-list-title">{{ icon('arrow-left') }} All conversations</a>
+      {% if item %}
+      {% set can_reply=item.reply_kind!='feedback' or item.announcement is none %}
+      <header class="inbox-detail-head">
+        {{ navbar_avatar(item.author.avatar,item.author.name) }}
+        <div><span class="inbox-detail-kind">{{ icon(glyphs[inbox.kind]) }} {{ labels[inbox.kind] }}</span>
+          <h2 id="selected-conversation" tabindex="-1">{{ item.title }}</h2>
+          <p>{{ item.author.name }} · {{ item.stamp|string|truncate(16,true,'') }} UTC{% if item.rating is not none %} · {{ item.rating }}/5{% endif %}</p>
+        </div>
+        <span class="inbox-chip{% if item.replied %} inbox-chip--answered{% endif %}">{{ 'Replied' if item.replied else 'Awaiting reply' }}</span>
+      </header>
+      <p class="support-inbox-message">{{ item.body or 'Rating only' }}</p>
+      <div class="inbox-actions">
+        {% if can_reply %}<a class="btn btn-primary inbox-reply-jump" href="#official-inbox-reply">{{ icon('message') }} Reply as DocoDive Official</a>{% endif %}
+        <a class="btn btn-secondary" href="{{ url_for('team.support_tickets',view='new',source=inbox.kind,source_id=item.id) }}">{{ icon('layers') }} Refer to Studio</a>
+        <details class="inbox-removal">
+          <summary class="btn btn-secondary">{{ icon('trash') }} Request removal</summary>
+          <form method="post" action="{{ url_for('team.removal_request',kind=item.reply_kind,target=item.id) }}">
+            {% include 'team/_workflow_csrf.html' %}
+            <input type="hidden" name="request_key" value="{{ removal_key }}">
+            <label>Reason for removal<textarea class="form-control" name="reason" rows="3" required minlength="10" maxlength="1000"></textarea></label>
+            <button class="btn btn-secondary" type="submit">Send to Admin Studio</button>
+          </form>
+        </details>
+      </div>
+      {% if linked_tickets or linked_tickets is none %}
+      <section class="inbox-linked" aria-labelledby="linked-tickets-heading">
+        <h3 id="linked-tickets-heading">Linked Support tickets</h3>
+        {% if linked_tickets is none %}<p>Ticket links are temporarily unavailable. <a href="{{ url_for('team.inbox',item=item.id,**current_filters) }}">Retry</a></p>
+        {% else %}<ul>{% for ticket in linked_tickets %}<li><a href="{{ url_for('team.support_ticket',key=ticket.id) }}">{{ ticket.title }}</a><span class="inbox-chip">{{ ticket.state|replace('_',' ')|capitalize }}</span></li>{% endfor %}</ul>{% endif %}
+      </section>
+      {% endif %}
+      <section class="inbox-history" aria-labelledby="reply-history">
+        <h3 id="reply-history" tabindex="-1">Reply history</h3>
+        {% if earlier_replies %}<p class="studio-data-note">Showing the latest 20 discussion replies.</p>{% endif %}
+        <ol>
+          {% for entry in history %}
+          <li{% if entry.official %} class="inbox-official-message"{% endif %}>
+            <div class="support-inbox-message-identity">{{ navbar_avatar(entry.sender.avatar,entry.sender.name) }}
+              <div><strong>{{ entry.sender.name }}</strong>{{ verified_tick('admin' if entry.verified else none) }}
+                {% if entry.official and not entry.verified %}<span class="inbox-chip">Recorded Official reply</span>{% endif %}
+                <small>{{ (entry.stamp|string|truncate(16,true,'') ~ ' UTC') if entry.stamp else 'Time unavailable' }}</small>
+              </div>
+            </div><p>{{ entry.body }}</p>
+          </li>
+          {% else %}<li class="inbox-empty">No replies recorded.</li>{% endfor %}
+        </ol>
+      </section>
+      {% if can_reply %}{{ inbox_composer(item.reply_kind,item.id,draft,composer_key,reply_error) }}
+      {% elif reply_error %}<p id="inbox-reply-error" class="inbox-warning" role="alert" tabindex="-1">{{ reply_error }}</p>{{ preserved_draft(draft) }}{% endif %}
+      {% if not can_reply and history %}<a class="inbox-own-replies" href="{{ url_for('team.my_replies') }}">My Official replies</a>{% endif %}
+      {% else %}
+      <h2 id="selected-conversation" tabindex="-1">{{ 'Conversation unavailable' if inbox.item else 'No conversation selected' }}</h2>
+      <p class="inbox-empty">{{ reply_error or 'Select a conversation or adjust the filters.' }}</p>
+      {{ preserved_draft(draft) }}
+      {% endif %}
+    </article>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script defer src="{{ url_for('static',filename='js/support-inbox.js',v='20261126-s01') }}"></script>
+<script defer src="{{ url_for('static',filename='js/asset-fallback.js',v='20261113-polish-3') }}"></script>
+{% endblock %}

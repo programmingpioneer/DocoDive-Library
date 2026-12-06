@@ -42,6 +42,7 @@ class NewsletterPresentationTests(unittest.TestCase):
         self.assertTrue(all(table.get("role") == "presentation" for table in parser.tables))
         self.assertTrue(all(tag not in parser.tags for tag in ["script", "form", "img", "iframe"]))
         self.assertIn("Browse the library", email["html"])
+        self.assertIn('data-docodive-email="v1"', email["html"])
         self.assertIn("newsletter", email["text"].lower())
         self.assertNotIn("verification code", email["text"].lower())
         self.assertNotIn("delivered", email["text"].lower())

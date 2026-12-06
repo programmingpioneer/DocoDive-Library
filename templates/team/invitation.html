@@ -1,0 +1,13 @@
+{% extends 'admin/auth_base.html' %}
+{% set support_auth=true %}
+{% block title %}Accept team invitation · DocoDive{% endblock %}
+{% block auth_content %}
+<div class="studio-auth-heading">
+  <h1 id="studio-auth-title" tabindex="-1">Accept your invitation</h1>
+  <p>Continue as <strong>{{ team_user.email }}</strong>. The invitation must match your verified email.</p>
+</div>
+<form method="post" class="studio-auth-form">
+  <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+  <button class="studio-auth-submit" type="submit"><span>Accept team access</span>{{ icon('arrow-right') }}</button>
+</form>
+{% endblock %}

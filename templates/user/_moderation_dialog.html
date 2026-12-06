@@ -1,0 +1,15 @@
+<dialog class="community-mod-dialog" id="communityModDialog" aria-labelledby="communityModTitle">
+  <form id="communityModForm">
+    <header><h2 id="communityModTitle"></h2><button class="btn btn-sm btn-outline-secondary" type="button" data-mod-close aria-label="Close moderation form">{{ icon('close') }}</button></header>
+    <p id="communityModHelp"></p>
+    <label id="communityModLabel" for="communityModText"></label>
+    <textarea id="communityModText" class="form-control" rows="4" required aria-describedby="communityModHelp communityModStatus"></textarea>
+    <p id="communityModStatus" role="status" aria-live="polite"></p>
+    <footer><button class="btn btn-outline-secondary" type="button" data-mod-close>Cancel</button><button class="btn btn-primary" type="submit" data-mod-submit></button></footer>
+  </form>
+</dialog>
+{% from 'user/_moderation_controls.html' import own_reply_controls %}
+{% if request.endpoint == 'book_detail' %}<template id="communityDiscussionActions">{{ community_controls('comment',0,ticket=can_request_community_removal,remove=can_remove_community) }}</template>{% endif %}
+{% if request.endpoint == 'user_feedback' %}<template id="communitySuggestionActions">{{ community_controls('suggestion-thread',0,ticket=can_request_community_removal,remove=can_remove_community) }}</template>{% endif %}
+<template id="communityOwnReplyActions">{{ own_reply_controls('',0) }}</template>
+<script defer src="{{ url_for('static',filename='js/community-moderation.js',v='20261115-action-progress') }}"></script>

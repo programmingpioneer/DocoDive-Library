@@ -20,6 +20,7 @@
 .legal-brand-icon .site-icon { width: 19px; height: 19px; }
 .legal-page :is(h1,h2,h3) { font-family: inherit; color: var(--ui-text); font-weight: 700; }
 .legal-page h1 { font-size: clamp(1.9rem,3.8vw,2.75rem); line-height: 1.2; letter-spacing: -.035em; margin: 0 0 16px; overflow-wrap: anywhere; text-wrap: balance; }
+#legal-page-title { scroll-margin-top: 108px; }
 .legal-introduction { max-width: 76ch; font-size: 1rem; line-height: 1.75; margin: 0 0 22px; color: var(--ui-muted); }
 .legal-updated { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: .8125rem; color: var(--ui-muted); margin: 0; }
 .legal-updated time { color: var(--ui-text); }
@@ -70,6 +71,9 @@
 .legal-document-end { border-top: 1px solid var(--ui-line); padding-top: 24px; margin-top: 32px; font-size: .8125rem; display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px 20px; color: var(--ui-muted); }
 .legal-document-end p { margin: 0; }
 .legal-document-end > a { display: inline-flex; align-items: center; min-height: 44px; }
+.help-center-layout { margin-top: 24px; }
+.help-article-body { max-width: 75ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.legal-document .help-articles { margin-bottom: 0; }
 @media (max-width: 1000px) {
   .legal-layout { gap: 20px; grid-template-columns: 185px minmax(0,1fr); }
   .legal-contact-grid { grid-template-columns: minmax(0,1fr); }

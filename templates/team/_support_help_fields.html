@@ -1,0 +1,36 @@
+{% from 'admin/_icons.html' import icon %}
+{% macro article_form(key, kinds, draft, creating, revision=none, error=none, blocked=false, compact=false) %}
+{% set prefix='help-' ~ key %}
+<form class="support-help-fields{% if compact %} support-help-fields--compact{% endif %}" method="post" enctype="multipart/form-data" action="{{ url_for('team.help_article',key=key) }}" data-help-form>
+  <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+  {% if not creating %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
+  {% if error %}<p id="{{ prefix }}-error" class="support-help-error" role="alert" tabindex="-1" data-help-error>{{ error }}</p>{% endif %}
+  <fieldset class="help-type" {% if blocked %}disabled{% endif %}>
+    <legend>Article type</legend>
+    <div class="help-type-options">
+      {% set glyphs={'faq':'info','guide':'book','instructions':'list','announcement':'message','correction':'edit'} %}
+      {% for value,text in kinds.items() %}
+      <label><input type="radio" name="kind" value="{{ value }}" required{% if draft.kind|default('faq')==value %} checked{% endif %}><span>{{ icon(glyphs[value]) }}{{ text }}</span></label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <div class="help-field">
+    <label for="{{ prefix }}-title">Title <span aria-hidden="true">*</span></label>
+    <input id="{{ prefix }}-title" class="form-control" name="title" maxlength="160" required value="{{ draft.title|default('') }}"
+      placeholder="Enter a clear, concise title"{% if blocked %} readonly{% endif %}{% if error %} aria-describedby="{{ prefix }}-error"{% endif %}>
+  </div>
+  <div class="help-field">
+    <label for="{{ prefix }}-body">Content <span aria-hidden="true">*</span></label>
+    <textarea id="{{ prefix }}-body" class="form-control" name="body" rows="{{ 3 if compact else 7 }}" maxlength="16000" required
+      aria-describedby="{{ prefix }}-help{% if error %} {{ prefix }}-error{% endif %}"{% if blocked %} readonly{% endif %}>{{ draft.body|default('') }}</textarea>
+    <small id="{{ prefix }}-help">Plain text · Blank lines separate paragraphs.</small>
+  </div>
+  {% if not blocked %}
+  <div class="help-form-actions">
+    <button class="btn btn-secondary" type="submit" name="action" value="{{ 'create' if creating else 'save' }}">{{ icon('check') }} Save draft</button>
+    <button class="btn btn-primary" type="submit" name="action" value="{{ 'create_submit' if creating else 'save_submit' }}">{{ icon('send') }} Submit for review</button>
+  </div>
+  <p class="visually-hidden" role="status" data-help-status></p>
+  {% endif %}
+</form>
+{% endmacro %}

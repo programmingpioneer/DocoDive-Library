@@ -1,0 +1,6 @@
+{% from 'user/_icons.html' import icon %}
+<nav class="public-community-sections" aria-label="Community sections">
+  {% for key, href, label, glyph in [('leaderboard','/leaderboard','Leaderboard','trophy'),('contributions','/user/contributions','Contributions','upload'),('badges','/user/stats?view=badges','Badges','award'),('guidelines','/community-guidelines','Guidelines','shield')] %}
+    <a href="{{ href }}"{% if community_section == key %} aria-current="page"{% endif %}>{{ icon(glyph) }} {{ label }}</a>
+  {% endfor %}
+</nav>

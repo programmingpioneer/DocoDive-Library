@@ -1,0 +1,94 @@
+{% extends 'user/base.html' %}
+{% from 'user/_icons.html' import icon %}
+{% from 'user/_book_card.html' import book_card %}
+{% from 'user/_learning_storage.html' import learning_storage_key with context %}
+{% block title %}Recommendations | DocoDive{% endblock %}
+{% macro path_progress(module, ids, compact=false) %}
+  <div data-path-progress hidden>
+    <small data-lesson-progress-label></small>
+    <progress data-lesson-progress value="0" max="{{ ids|length }}" aria-label="Python {{ module.slug }} progress"></progress>
+  </div>
+  <a class="{{ 'recommendation-path-link' if compact else 'btn btn-primary' }}" data-path-action href="/learn/python/{{ module.slug }}#lesson-{{ ids[0] }}"><span>Start learning</span>{{ icon('arrow-right') }}</a>
+{% endmacro %}
+{% block content %}
+<section class="public-categories-hero recommendation-hero">
+  <div class="container public-categories-hero-content">
+    <div><a class="public-categories-back" href="/">{{ icon('arrow-left') }} Home</a><div class="recommendation-hero-heading"><span class="recommendation-hero-icon">{{ icon('star') }}</span><div><h1>More <span>recommendations</span></h1><p>Find a book, follow a Python track, or practice a topic.</p></div></div></div>
+    <div class="recommendation-art" aria-hidden="true"><img src="{{ url_for('static', filename='images/docodive-hero-books-alpha.webp') }}" width="840" height="560" alt=""></div>
+  </div>
+</section>
+<div class="container public-recommendations">
+  <nav class="public-library-topics" aria-label="Recommendation type">
+    {% for key, label, glyph in [('all','All recommendations','grid'),('books','Books','book'),('learning','Python lessons','graduation'),('practice','Practice','code')] %}<a href="{{ url_for('reader_recommendations', view=key) }}"{% if view == key %} aria-current="page"{% endif %}>{{ icon(glyph) }} {{ label }}</a>{% endfor %}
+  </nav>
+  <div class="public-recommendations-layout">
+    <div>
+      {% if view in ('all','learning') %}
+      <section class="public-search-group" aria-labelledby="recommended-lessons">
+        <div class="public-section-heading"><h2 id="recommended-lessons">{{ icon('graduation') }} Python learning paths</h2><a href="/learn/python">Open Python Hub {{ icon('arrow-right') }}</a></div>
+        <a class="btn btn-primary recommendation-resume" data-learning-resume hidden>{{ icon('arrow-right') }} <span>Continue learning</span></a>
+        <ul class="recommended-paths" role="list" data-home-shelf>
+          {% for module in learning_modules if lesson_ids.get(module.slug) %}
+          {% set ids = lesson_ids[module.slug] %}
+          <li data-python-path="{{ module.slug }}" data-lesson-ids="{{ ids|join(',') }}" data-lesson-storage-key="{{ learning_storage_key('docodive_python_lessons_' ~ module.slug) }}">
+            <span class="recommended-path-icon">{{ icon('code') }}</span>
+            <div><h3>Python {{ module.slug|capitalize }}</h3><p>{{ module.desc }} · {{ ids|length }} lessons</p></div>
+            {{ path_progress(module, ids) }}
+          </li>
+          {% endfor %}
+        </ul>
+        <div class="recommendation-shelf-controls" data-home-shelf-controls role="group" aria-label="Browse Python learning paths" hidden>
+          <button type="button" data-shelf-previous aria-label="Previous learning path">{{ icon('chevron-left') }}</button>
+          <span data-shelf-dots></span>
+          <output class="visually-hidden"></output>
+          <button type="button" data-shelf-next aria-label="Next learning path">{{ icon('chevron-right') }}</button>
+        </div>
+        <p class="recommended-path-note text-muted mb-0" data-path-device-note hidden>Lesson completion is self-marked and saved in this browser.</p>
+      </section>
+      {% endif %}
+      {% if view in ('all','books') %}
+      <section class="public-search-group" aria-labelledby="recommended-books">
+        <div class="public-section-heading"><h2 id="recommended-books">{{ icon('book') }} {{ 'Recommended books' if personalized else 'Popular books' }}</h2><a href="{{ url_for('reader_recommendations', view='books') if view == 'all' else '/books' }}">{{ 'View all recommendations' if view == 'all' else 'Browse all books' }} {{ icon('arrow-right') }}</a></div>
+        {% if personalized %}<p class="text-muted small">Based on subjects you’ve saved or downloaded.</p>{% endif %}
+        {% if books %}
+        {% if view == 'all' %}<div class="recommendation-book-shelf">{% for book in books[:3] %}{{ book_card(book) }}{% endfor %}</div>
+        {% else %}<div class="row g-3">{% for book in books %}<div class="col-6 col-md-4">{{ book_card(book) }}</div>{% endfor %}</div>{% endif %}
+        {% else %}<p class="text-muted mb-0">No book recommendations are available yet.</p>{% endif %}
+      </section>
+      {% endif %}
+      {% if view in ('all','practice') %}
+      <section class="public-search-group" aria-labelledby="recommended-resources">
+        <div class="public-section-heading"><h2 id="recommended-resources">{{ icon('code') }} More ways to learn</h2></div>
+        <div class="recommendation-resources">
+          <a href="/learn/python/practice">{{ icon('code') }}<span><strong>Python practice sets</strong><small>Choose a level and topic, then check your answers.</small></span>{{ icon('arrow-right') }}</a>
+          <a href="/learn/python/beginner#beginner-projects">{{ icon('layers') }}<span><strong>Python projects</strong><small>Build something with the beginner course guides.</small></span>{{ icon('arrow-right') }}</a>
+        </div>
+      </section>
+      {% endif %}
+    </div>
+    <aside class="recommendation-rail" aria-label="Continue exploring">
+      {% if lesson_ids %}
+      <section class="public-search-group" aria-labelledby="recommended-path-overview">
+        <h2 id="recommended-path-overview">{{ icon('graduation') }} Python roadmap</h2>
+        <ol class="recommendation-path-rail">
+          {% for module in learning_modules if lesson_ids.get(module.slug) %}
+          <li data-python-path="{{ module.slug }}" data-lesson-ids="{{ lesson_ids[module.slug]|join(',') }}" data-lesson-storage-key="{{ learning_storage_key('docodive_python_lessons_' ~ module.slug) }}">
+            <h3>Python {{ module.slug|capitalize }}</h3>
+            {{ path_progress(module, lesson_ids[module.slug], compact=true) }}
+          </li>
+          {% endfor %}
+        </ol>
+      </section>
+      {% endif %}
+      <div class="public-search-group"><h2 class="h5">{{ icon('layers') }} Browse by subject</h2><p>Explore DocoDive’s learning hubs or the full catalog by category.</p><a href="/books/categories" class="btn btn-outline-primary">View categories {{ icon('arrow-right') }}</a></div>
+      {% if session.get('user_id') %}<div class="public-search-group"><h2 class="h5">{{ icon('heart') }} Your saved books</h2><a class="btn btn-outline-primary" href="/user/favorites">Open favorites {{ icon('arrow-right') }}</a></div>{% endif %}
+    </aside>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+{% if lesson_ids %}
+<script defer src="{{ url_for('static', filename='js/python-learning.js', v='20261129-learning') }}"></script>
+<script defer src="{{ url_for('static', filename='js/library-home.js', v='20261117-shelves') }}"></script>
+{% endif %}
+{% endblock %}

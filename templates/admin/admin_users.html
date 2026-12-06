@@ -1,12 +1,140 @@
 {% extends 'admin/admin_base.html' %}
+{% block title %}Users · DocoDive Studio{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/studio-members.css',v='20261125-a05') }}">{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/studio-members.js',v='20261125-a05') }}"></script>{% endblock %}
 {% block content %}
-<div class="studio-section-heading"><div><span class="studio-eyebrow">YOUR COMMUNITY</span><h1>Users</h1><p class="text-muted">The readers, contributors and ideas behind your library.</p></div><a class="btn btn-outline-primary" href="{{ url_for('admin.tracking') }}"><i class="bi bi-activity" aria-hidden="true"></i>Explore activity</a></div>
-<div class="studio-stat-grid directory-metrics">
-{% for label,value,icon,note in [('Total members',stats.total,'people','Registered accounts'),('Verified members',stats.verified,'patch-check','Email verification completed'),('Contributors',stats.creators,'cloud-upload','Members with uploaded titles'),('Download links',stats.downloads,'download','Recorded member downloads')] %}<div class="studio-stat"><span>{{ label }}</span><strong>{{ '{:,}'.format(value|int) }}</strong><i class="bi bi-{{ icon }} studio-stat-icon" aria-hidden="true"></i><small>{{ note }}</small></div>{% endfor %}
+{% set member_ids=users|map(attribute='id')|list + ([selected.id] if selected else []) %}
+{% set directory_badges=workspace_badges_many(member_ids) if workspace_badges_many is defined else {} %}
+{% macro status_badge(member) %}
+  {% if member.deletion_status in ['requested','approved'] %}
+    <span class="badge studio-status" data-status="pending">{{ icon('clock') }} Deletion pending</span>
+  {% else %}
+    <span class="badge" data-status="{{ 'verified' if member.verified else 'unverified' }}">{{ icon('check' if member.verified else 'clock') }} {{ 'Verified' if member.verified else 'Unverified' }}</span>
+  {% endif %}
+{% endmacro %}
+{% macro member_counts(member) %}
+  <span title="Uploads" class="studio-member-count">{{ icon('upload') }}<span aria-label="{{ member.uploads }} uploads">{{ member.uploads }}</span></span>
+  <span title="Downloads" class="studio-member-count">{{ icon('download') }}<span aria-label="{{ member.downloads }} downloads">{{ member.downloads }}</span></span>
+  <span title="Reviews" class="studio-member-count">{{ icon('message') }}<span aria-label="{{ member.reviews }} reviews">{{ member.reviews }}</span></span>
+{% endmacro %}
+{% macro choice(id, name, current, label, options) %}
+  <div class="studio-field"><label for="{{ id }}">{{ label }}</label>
+    <select class="form-select" name="{{ name }}" id="{{ id }}">
+      {% for value,caption in options %}<option value="{{ value }}"{% if current==value %} selected{% endif %}>{{ caption }}</option>{% endfor %}
+    </select>
+  </div>
+{% endmacro %}
+<div class="studio-members">
+  <header class="studio-section-heading studio-members-heading">
+    <div><span class="studio-eyebrow">USER MANAGEMENT</span><h1>{{ icon('users') }} Users</h1><p>Manage registered members, verification and activity.</p></div>
+    <a class="btn btn-secondary" href="{{ url_for('admin.tracking') }}">{{ icon('activity') }} Explore activity</a>
+  </header>
+
+  {% set workspace_metrics=[('Total users',stats.total|default(none),'users','purple'),('Verified',stats.verified|default(none),'check','teal'),('Active · 30 days',stats.active|default(none),'activity','blue'),('Contributors',stats.creators|default(none),'book','gold')] %}
+  {% include 'admin/_metric_strip.html' %}
+
+  <section class="studio-panel studio-members-panel" aria-labelledby="member-directory-heading">
+    <h2 id="member-directory-heading" class="visually-hidden">Member directory</h2>
+    <div class="studio-members-toolbar">
+      <nav class="studio-filter-tabs" aria-label="Member groups">
+        {% set groups=[('', '', 'All users', stats.total),('verified', '', 'Verified', stats.verified),('', 'creators', 'Contributors', stats.creators)] %}
+        {% for group_status,group_activity,label,count in groups %}
+        <a href="{{ filter_url(status=group_status,activity=group_activity,member='') }}"{% if status==group_status and activity==group_activity %} aria-current="page"{% endif %}>{{ label }}{% if count is defined and count is not none %} ({{ '{:,}'.format(count|int) }}){% endif %}</a>
+        {% endfor %}
+      </nav>
+      <a class="btn btn-secondary" href="{{ filter_url(export='csv',member='') }}" aria-describedby="member-export-note">{{ icon('download') }} Export CSV</a>
+    </div>
+    <form method="get" action="{{ url_for('admin.list_users') }}" class="studio-members-form">
+      <div class="studio-field studio-members-search"><label for="member-search">Search members</label><input class="form-control" id="member-search" name="q" value="{{ q }}" type="search" maxlength="100" placeholder="Name, email or username"></div>
+      <details class="studio-member-filters" data-member-filters{% if joined or period or sort!='newest' or status in ['unverified','pending'] or activity=='downloads' or (status and activity) %} data-refined{% endif %} open>
+        <summary class="btn btn-secondary">{{ icon('sliders') }} <span>More filters</span> {{ icon('chevron-down') }}</summary>
+        <div class="studio-member-filter-fields">
+          {{ choice('member-status', 'status', status, 'Account status', [('','All statuses'),('verified','Verified'),('unverified','Unverified'),('pending','Deletion pending')]) }}
+          {{ choice('member-activity', 'activity', activity, 'Activity', [('','All activity'),('creators','Contributors'),('downloads','With downloads')]) }}
+          {{ choice('member-period', 'period', period, 'Joined', [('','All time'),('7','Last 7 days'),('30','Last 30 days'),('90','Last 90 days')]) }}
+          {{ choice('member-sort', 'sort', sort, 'Sort by', [('newest','Newest first'),('oldest','Oldest first'),('name','Name A–Z')]) }}
+        </div>
+      </details>
+      {% if joined %}<input type="hidden" name="joined" value="{{ joined }}">{% endif %}
+      <button class="btn btn-primary" type="submit">{{ icon('search') }} Apply filters</button>
+    </form>
+    {% if q or status or activity or joined or period or sort!='newest' %}
+    <div class="studio-members-filter-note"><span>{% if joined %}Joined on {{ joined }}. <a href="{{ filter_url(joined='',member='') }}">Clear date</a>{% endif %}</span><a href="{{ url_for('admin.list_users') }}">Reset filters</a></div>
+    {% endif %}
+
+    {% if selected %}
+    <section class="studio-panel studio-member-selected" id="member-detail" aria-labelledby="member-detail-heading" tabindex="-1">
+      <div class="studio-panel-heading"><h2 id="member-detail-heading">{{ icon('user') }} Member details</h2><a href="{{ filter_url(member='',page=page) }}">Close details</a></div>
+      {% set member=selected %}{% include 'admin/_member_identity.html' %}
+      <dl class="studio-detail-list">
+        <div><dt>Email</dt><dd>{{ member.email }}</dd></div>
+        <div><dt>Joined (UTC)</dt><dd>{{ member.created_at or 'Unavailable' }}</dd></div>
+        <div><dt>Account status</dt><dd>{{ status_badge(member) }}</dd></div>
+        <div><dt>Last recorded activity (UTC)</dt><dd>{{ member.last_seen or 'No recorded activity' }}</dd></div>
+      </dl>
+      <div class="studio-actions">
+        <a class="btn btn-primary" href="{{ url_for('admin.user_activity',user_id=member.id) }}">{{ icon('activity') }} View member activity</a>
+        {% if member.deletion_status in ['requested','approved'] %}<a class="btn btn-secondary" href="{{ url_for('admin.user_activity',user_id=member.id) }}#member-account">{{ icon('shield') }} Account deletion status</a>{% endif %}
+      </div>
+    </section>
+    {% endif %}
+
+    {% if users %}
+    <div class="studio-member-table">
+      <table class="studio-table">
+        <thead><tr><th scope="col">User</th><th scope="col">Email</th><th scope="col">Staff access</th><th scope="col">Status</th><th scope="col">Joined (UTC)</th><th scope="col">Activity</th><th scope="col">Actions</th></tr></thead>
+        <tbody>
+        {% for member in users %}
+        {% set roles=directory_badges.get(member.id|string,{}) %}
+        <tr{% if selected and selected.id==member.id %} class="studio-selected-row"{% endif %}>
+          <td><a class="studio-member-link" href="{{ url_for('admin.user_activity',user_id=member.id) }}">{% include 'admin/_member_identity.html' %}</a></td>
+          <td>{{ member.email }}</td>
+          <td>{% if roles.owner %}<span class="badge">Owner</span>{% else %}
+            {% if roles.studio %}<span class="badge">Admin</span>{% endif %}
+            {% if roles.support %}<span class="badge">Support</span>{% endif %}
+            {% if not roles.studio and not roles.support %}<span aria-label="No staff badge">—</span>{% endif %}
+          {% endif %}</td>
+          <td>{{ status_badge(member) }}</td>
+          <td>{{ (member.created_at|string)[:10] if member.created_at else 'Unavailable' }}</td>
+          <td><span class="studio-member-counts">{{ member_counts(member) }}</span></td>
+          <td><details class="studio-member-actions" data-member-actions>
+            <summary class="btn btn-ghost" aria-label="Actions for {{ member.username }}"><span aria-hidden="true">···</span></summary>
+            <div class="studio-member-action-links">
+              <a href="{{ filter_url(member=member.id,page=page) }}#member-detail">View details</a>
+              <a href="{{ url_for('admin.user_activity',user_id=member.id) }}">View activity</a>
+            </div>
+          </details></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <ul class="studio-member-cards" aria-label="Members">
+      {% for member in users %}
+      <li>
+        <a class="studio-member-card" href="{{ url_for('admin.user_activity',user_id=member.id) }}">
+          {% include 'admin/_member_identity.html' %}
+          <span class="studio-member-card-status">{{ status_badge(member) }}{{ icon('chevron-right') }}</span>
+        </a>
+        <div class="studio-member-card-meta"><span class="studio-data-note">Joined {{ (member.created_at|string)[:10] if member.created_at else 'date unavailable' }}</span><span class="studio-member-counts">{{ member_counts(member) }}</span></div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% include 'admin/_pagination.html' %}
+    {% else %}
+    <div class="studio-empty">{{ icon('users') }}
+      {% if q or status or activity or joined or period or sort!='newest' %}
+      <h3>No matching members</h3><p>Try another search or reset your filters.</p>
+      <a class="btn btn-secondary" href="{{ url_for('admin.list_users') }}">Reset filters</a>
+      {% else %}<h3>No registered users</h3><p>Member accounts will appear here after registration.</p>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+
+  <p class="studio-data-note" id="member-export-note">CSV exports include up to 5,000 matching accounts. Active members recorded an action in the last 30 UTC days.</p>
+  <details class="workspace-insights">
+    <summary>{{ icon('chart') }} Member insights</summary>
+    {% set studio_chart_scope='users' %}{% include 'admin/_page_chart.html' %}
+  </details>
 </div>
-<section class="studio-filter-panel" aria-label="Member filters"><form method="get" class="studio-filter-form"><div class="studio-filter-search"><i class="bi bi-search" aria-hidden="true"></i><label for="member-search" class="visually-hidden">Search members</label><input id="member-search" name="q" value="{{ q }}" type="search" maxlength="100" placeholder="Search name, email or username"><button class="btn btn-primary" type="submit">Search</button></div><label class="visually-hidden" for="member-status">Account status</label><select class="form-select" name="status" id="member-status">{% for value,label in [('','All statuses'),('verified','Verified'),('unverified','Unverified'),('pending','Deletion pending')] %}<option value="{{ value }}" {% if status==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><label class="visually-hidden" for="member-period">Join period</label><select class="form-select" name="period" id="member-period">{% for value,label in [('','Joined: all time'),('7','Joined: last 7 days'),('30','Joined: last 30 days'),('90','Joined: last 90 days')] %}<option value="{{ value }}" {% if period==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><input type="hidden" name="activity" value="{{ activity }}">{% if joined %}<input type="hidden" name="joined" value="{{ joined }}">{% endif %}<label class="visually-hidden" for="member-sort">Sort members</label><select class="form-select" name="sort" id="member-sort">{% for value,label in [('newest','Newest first'),('oldest','Oldest first'),('name','Name A–Z')] %}<option value="{{ value }}" {% if sort==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><button class="btn btn-outline-primary" type="submit">Apply</button><a class="btn btn-outline-secondary" href="{{ filter_url(export='csv',member='') }}"><i class="bi bi-download" aria-hidden="true"></i>Export CSV</a></form>
-<nav class="studio-filter-tabs" aria-label="Member groups">{% for value,label in [('','All members'),('creators','Contributors'),('downloads','With downloads')] %}<a href="{{ filter_url(activity=value,member='') }}" {% if activity==value %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}<a class="studio-filter-reset" href="{{ url_for('admin.list_users') }}">Reset filters</a></nav>{% if joined %}<p class="small text-muted px-3 pb-2 mb-0">Signups on {{ joined }} · <a href="{{ filter_url(joined='') }}">Clear date</a></p>{% endif %}</section>
-<div class="studio-directory-layout"><section class="studio-panel studio-directory-table p-0"><div class="studio-panel-heading"><div><h2>Member directory</h2><span class="studio-count-badge">{{ total }} matching</span></div><span class="small text-muted">Select a member for details</span></div><div class="table-responsive"><table class="table studio-table mb-0"><thead><tr><th>Member</th><th>Email / joined</th><th>Status</th><th>Activity</th></tr></thead><tbody>{% for member in users %}<tr {% if selected and selected.id==member.id %}class="studio-selected-row"{% endif %}><td><a href="{{ filter_url(member=member.id,page=page) }}#member-detail" aria-label="View {{ member.username }} details">{% include 'admin/_member_identity.html' %}</a></td><td><span>{{ member.email }}</span><small>{{ member.created_at }}</small></td><td><span class="studio-status {{ 'is-warning' if member.deletion_status in ['requested','approved'] else ('is-success' if member.verified else 'is-muted') }}">{{ 'Deletion pending' if member.deletion_status in ['requested','approved'] else ('Verified' if member.verified else 'Unverified') }}</span></td><td><div class="studio-activity-numbers"><span><b>{{ member.uploads }}</b> uploads</span><span><b>{{ member.downloads }}</b> downloads</span><span><b>{{ member.reviews }}</b> reviews</span></div></td></tr>{% else %}<tr><td colspan="4"><div class="studio-empty"><i class="bi bi-people" aria-hidden="true"></i><h2>No matching members</h2><p>Try another search or reset your filters.</p><a class="btn btn-outline-primary" href="{{ url_for('admin.list_users') }}">Reset filters</a></div></td></tr>{% endfor %}</tbody></table></div><div class="studio-panel-pagination">{% include 'admin/_pagination.html' %}</div></section>
-<aside class="studio-member-detail studio-panel" id="member-detail" aria-label="Selected member">{% if selected %}<span class="studio-eyebrow">MEMBER DETAILS</span>{% set member=selected %}{% include 'admin/_member_identity.html' %}<div class="studio-member-totals"><div><strong>{{ member.uploads }}</strong><small>Uploads</small></div><div><strong>{{ member.downloads }}</strong><small>Downloads</small></div><div><strong>{{ member.reviews }}</strong><small>Reviews</small></div></div><dl class="studio-detail-list"><div><dt>Email</dt><dd>{{ member.email }}</dd></div><div><dt>Joined</dt><dd>{{ member.created_at }}</dd></div><div><dt>Verification</dt><dd>{{ 'Email verified' if member.verified else 'Not verified yet' }}</dd></div><div><dt>Last seen (UTC)</dt><dd>{{ member.last_seen or 'No recorded activity' }}</dd></div></dl>{% if member.deletion_status in ['requested','approved'] %}<p class="studio-inline-note">Deletion is pending. Manage the verified request from Pending Deletions.</p><a class="btn btn-outline-secondary w-100" href="{{ url_for('admin.pending_deletions') }}">View deletion requests</a>{% endif %}<a class="btn btn-primary w-100" href="{{ url_for('admin.user_activity',user_id=member.id) }}"><i class="bi bi-activity" aria-hidden="true"></i>View member activity</a>{% else %}<span class="studio-detail-placeholder"><i class="bi bi-person-lines-fill" aria-hidden="true"></i><h2>Your member details</h2><p>Select a member when matching accounts appear.</p></span>{% endif %}</aside></div>
-<p class="studio-data-note">CSV exports include up to 5,000 matching accounts. Activity means recorded actions; a last-seen timestamp does not prove a current online session.</p>
 {% endblock %}

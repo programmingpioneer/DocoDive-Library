@@ -1,0 +1,14 @@
+{# Shared reference podium: real scores/ranks only, with no placeholder people. #}
+{% from 'user/_official_review_reply.html' import verified_tick %}
+<ol class="ranking-stage" aria-label="Top community contributors" data-ranking-count="{{ [ranking_members|length,3]|min }}">
+{% for member in ranking_members[:3] %}
+  <li class="ranking-place ranking-place--{{ loop.index }}" data-rank="{{ member.rank }}">
+    <a class="ranking-person" href="{{ member.profile_url }}">
+      <span class="ranking-crown"{% if member.rank!=1 %} aria-hidden="true"{% endif %}>{% if member.rank==1 %}{{ icon('crown') }}<span class="visually-hidden">Leading rank</span>{% endif %}</span>
+      <span class="ranking-avatar">{% if member.avatar_url %}<img src="{{ member.avatar_url }}" alt="" width="60" height="60" loading="lazy" data-image-kind="avatar">{% else %}<span aria-hidden="true">{{ member.name[:2]|upper }}</span>{% endif %}</span>
+      <strong title="{{ member.name }}">{{ member.name }}{{ verified_tick(member.staff_badge) }}</strong><span>{{ '{:,}'.format(member.points) ~ ' points' if member.points is defined and member.points is not none else 'Points unavailable' }}</span>
+    </a>
+    <div class="ranking-step"><strong>#{{ member.rank }}</strong></div>
+  </li>
+{% endfor %}
+</ol>

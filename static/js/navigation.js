@@ -2,6 +2,22 @@
 (() => {
   'use strict';
   function setup() {
+    const mobileMenu = document.getElementById('publicMobileMenu');
+    const mobileTrigger = document.getElementById('publicMobileMenuTrigger');
+    if (mobileMenu && mobileTrigger && typeof mobileMenu.showModal === 'function') {
+      mobileTrigger.addEventListener('click', event => {
+        event.preventDefault();
+        if (!mobileMenu.open) mobileMenu.showModal();
+      });
+      mobileMenu.addEventListener('click', event => {
+        const bounds = mobileMenu.getBoundingClientRect();
+        if (event.target === mobileMenu && (event.clientX > bounds.right || event.clientX < bounds.left)) mobileMenu.close();
+      });
+      mobileMenu.addEventListener('close', () => mobileTrigger.focus());
+      matchMedia('(min-width: 992px)').addEventListener('change', event => {
+        if (event.matches && mobileMenu.open) mobileMenu.close();
+      });
+    }
     if(!window.bootstrap)return;
     const api=window.bootstrap.Dropdown;
     const triggers=[...document.querySelectorAll('.navbar [data-bs-toggle="dropdown"]')];

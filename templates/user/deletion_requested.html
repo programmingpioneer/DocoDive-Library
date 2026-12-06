@@ -1,1 +1,31 @@
-{% extends 'user/base.html' %}{% set skeleton_layout='status' %}{% block title %}Deletion requested · DocoDive{% endblock %}{% block content %}<section class="container py-5"><div class="account-panel mx-auto"><h1 class="h2">Your request is recorded</h1><p>You have been signed out on all devices. A confirmation email with your account summary and restoration deadline has been queued.</p><p>Sign in within 15 days to restore your account. Administrator approval is required before scheduled deletion.</p><a href="{{ url_for('home') }}" class="btn btn-primary">Back to home</a></div></section>{% endblock %}
+{% extends 'user/base.html' %}
+{% from 'user/_icons.html' import icon %}
+{% block title %}Deletion request status · DocoDive{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static',filename='css/settings.css',v='20261124-deletion') }}">{% endblock %}
+{% block content %}
+{% set status, requested_at, deadline, deleted_at = receipt %}
+{% set labels = {'requested':'Awaiting administrator approval', 'approved':'Approved for scheduled deletion', 'restored':'Account restored', 'cancelled':'Request cancelled', 'deleted':'Account deleted'} %}
+<section class="settings-page container">
+  <article class="settings-card settings-deletion-page" aria-labelledby="deletion-receipt-title">
+    <header class="settings-heading"><span class="settings-heading-icon">{{ icon('shield') }}</span><div><h1 id="deletion-receipt-title" tabindex="-1" autofocus>Deletion request status</h1><p>{{ labels[status] }}</p></div></header>
+    <dl class="settings-details">
+      <div><dt>Request received (UTC)</dt><dd>{{ requested_at }}</dd></div>
+      <div><dt>Restoration deadline (UTC)</dt><dd>{{ deadline }}</dd></div>
+      {% if deleted_at %}<div><dt>Deletion recorded (UTC)</dt><dd>{{ deleted_at }}</dd></div>{% endif %}
+    </dl>
+    {% if status in ('requested','approved') %}
+      <p>Submitting the request signed you out on all devices.</p>
+      {% if restore_open %}<p>Sign in before the deadline to restore access and close the request.</p>{% else %}<p>The sign-in restoration window has ended. Contact support for help with the request.</p>{% endif %}
+      <p>{{ 'Approved deletion becomes eligible for the maintenance job after the deadline.' if status=='approved' else 'An administrator must approve the request before scheduled deletion.' }}</p>
+    {% elif status in ('restored','cancelled') %}
+      <p>You can sign in with your existing account.</p>
+    {% else %}
+      <p>The maintenance job recorded the deletion. The data deletion guide explains archive retention and shared books.</p>
+    {% endif %}
+    <div class="settings-deletion-buttons">
+      {% if (status in ('requested','approved') and restore_open) or status in ('restored','cancelled') %}<a href="{{ url_for('user_login') }}" class="btn btn-primary">{{ 'Sign in to restore access' if status in ('requested','approved') else 'Sign in' }}</a>{% endif %}
+      <a href="/data-deletion" class="btn btn-outline-dark">Data deletion guide</a>
+    </div>
+  </article>
+</section>
+{% endblock %}

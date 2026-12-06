@@ -1,0 +1,18 @@
+{% from 'admin/_icons.html' import icon %}
+{% macro inbox_composer(kind,target,draft='',key=none,error='') %}
+<form class="inbox-composer" method="post" action="{{ url_for('team.reply',kind=kind,target=target) }}" data-inbox-compose>
+  <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+  <input type="hidden" name="from_inbox" value="1">
+  <input type="hidden" name="request_key" value="{{ key or reply_key() }}">
+  <label for="official-inbox-reply">{{ icon('message') }} Reply as Official</label>
+  {% if error %}<p id="inbox-reply-error" class="inbox-warning" role="alert" tabindex="-1">{{ error }}</p>{% endif %}
+  <textarea class="form-control" id="official-inbox-reply" name="reply" rows="4" required maxlength="5000"
+    aria-describedby="inbox-reply-help{% if error %} inbox-reply-error{% endif %}"
+    placeholder="Write a reply to the community…">{{ draft }}</textarea>
+  <div class="inbox-composer-footer">
+    <small id="inbox-reply-help">Public reply · Up to 5,000 characters</small>
+    <button class="btn btn-primary" type="submit">{{ icon('send') }} Send reply</button>
+  </div>
+  <p class="visually-hidden" role="status" data-inbox-progress></p>
+</form>
+{% endmacro %}

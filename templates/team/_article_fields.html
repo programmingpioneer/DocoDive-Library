@@ -1,0 +1,4 @@
+<label>Article type<select class="form-select" name="kind">{% for value,label in kinds.items() %}<option value="{{ value }}" {{ 'selected' if item is defined and item.kind==value }}>{{ label }}</option>{% endfor %}</select></label>
+<label>Title<input class="form-control" name="title" maxlength="160" required value="{{ item.title if item is defined else '' }}"></label>
+<label>Content<textarea class="form-control" name="body" rows="7" maxlength="16000" required>{{ item.body if item is defined else '' }}</textarea></label>
+<p class="studio-data-note">Write in plain text. Blank lines separate paragraphs.</p>

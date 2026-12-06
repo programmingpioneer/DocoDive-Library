@@ -2,28 +2,16 @@
 (() => {
   'use strict';
   document.querySelectorAll('[data-password-toggle]').forEach(button => {
+    const field = document.getElementById(button.dataset.passwordToggle);
+    if (!field) return;
     button.addEventListener('click', () => {
-      const field = document.getElementById(button.dataset.passwordToggle);
       const reveal = field.type === 'password';
       field.type = reveal ? 'text' : 'password';
       button.setAttribute('aria-pressed', String(reveal));
       button.setAttribute('aria-label', reveal ? 'Hide password' : 'Show password');
+      button.querySelector('[data-eye-open]').hidden = reveal;
+      button.querySelector('[data-eye-closed]').hidden = !reveal;
     });
-  });
-  document.querySelectorAll('.studio-auth-form').forEach(form => {
-    form.addEventListener('submit', () => {
-      const button = form.querySelector('[type="submit"]');
-      if (!button || button.disabled) return;
-      button.disabled = true;
-      button.querySelector('span').textContent = 'Please wait…';
-      form.setAttribute('aria-busy', 'true');
-    });
-  });
-  window.addEventListener('pageshow', () => {
-    document.querySelectorAll('.studio-auth-form').forEach(form => {
-      form.removeAttribute('aria-busy');
-      const button=form.querySelector('[type="submit"]');
-      if(button){button.disabled=false;button.querySelector('span').textContent=document.getElementById('otp-code')?'Verify & enter Studio':'Continue to Studio';}
-    });
+    button.hidden = false;
   });
 })();

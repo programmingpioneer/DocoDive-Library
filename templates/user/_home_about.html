@@ -1,0 +1,25 @@
+{% from 'user/_icons.html' import icon %}
+<div class="home-about-copy">
+  <div>
+    <h2>{{ site_content.get('about_title') or 'Empowering learners one book at a time' }}</h2>
+    <p>{{ site_content.get('about_body') or 'DocoDive is a community-driven collection of handpicked programming books, research papers and learning resources, all completely free.' }}</p>
+    <p>Explore the growing library across different subjects and get updates as new books arrive.</p>
+  </div>
+  <div class="home-founder">
+    <img src="{{ url_for('static', filename='images/Creator.jpg') }}" alt="" width="64" height="64" loading="lazy">
+    <div><strong>Sufyan Khan</strong><p>Founder &amp; creator</p><p>Building a free, honest library where anyone can learn without paywalls.</p></div>
+  </div>
+</div>
+<div class="home-about-values">
+  {% for title, description, glyph in [
+    ('Mission', 'Make high-quality learning resources free and accessible to everyone.', 'rocket'),
+    ('Vision', 'A world where no learner is stopped by a paywall or a missing book.', 'eye'),
+    ('Values', 'Honesty, community, and respect for authors and their work.', 'heart'),
+    ('100% Free', 'No hidden charges, ever.', 'book'),
+    ('Curated Quality', 'Browse titles by subject and level.', 'check-circle'),
+    ('Community Driven', 'Built with reader feedback.', 'users'),
+    ('Respect for authors', 'Report a rights concern through our contact page.', 'shield')
+  ] %}
+  <article>{{ icon(glyph) }}<h3>{{ title }}</h3><p>{{ description }}</p>{% if glyph == 'shield' %}<a href="/contact#copyright">Report a concern {{ icon('arrow-right') }}</a>{% endif %}</article>
+  {% endfor %}
+</div>

@@ -68,7 +68,6 @@ pydyf==0.12.1
 pymupdf==1.28.0
 PyMySQL==1.2.0
 pyparsing==3.3.2
-pypdf==6.15.0
 pyphen==0.17.2
 PySocks==1.7.1
 python-dateutil==2.9.0.post0

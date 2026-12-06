@@ -1,0 +1,15 @@
+{% from 'user/_icons.html' import icon %}
+{% from 'user/_official_review_reply.html' import verified_tick %}
+{% from 'shared/_navbar_avatar.html' import navbar_avatar %}
+{% set reader_name = session.get('user_display_name') or session.get('user_name') %}
+<aside class="reader-library-sidebar">
+  {% if reader_name and session.get('user_id') %}
+    {% set reader_roles = workspace_badges(session.get('user_id')) if workspace_badges is defined else {} %}
+    <div class="reader-library-identity">{{ navbar_avatar(session.get('avatar_url'), reader_name) }}<div><strong>{{ reader_name }} {{ verified_tick(reader_roles.badge) }}</strong>{% if session.get('user_name') %}<small>@{{ session.get('user_name') }}</small>{% endif %}</div></div>
+  {% endif %}
+  <nav aria-label="My Library">
+    {% for key, href, label, glyph in [('activity','/user/stats','Library stats','chart'), ('saved','/user/favorites','Favorites','heart'), ('downloads','/user/history','Downloads','download'), ('contributions','/user/contributions','Contributions','upload'), ('achievements','/user/stats?view=badges','Achievements','trophy'), ('badge','/user/stats?view=badges#display-badge','Display badge','award'), ('preferences','/user/preferences','Notifications','bell'), ('settings','/user/settings','Account settings','settings')] %}
+    <a href="{{ href }}"{% if key == library_section %} aria-current="page"{% endif %}>{{ icon(glyph) }} {{ label }}</a>
+    {% endfor %}
+  </nav>
+</aside>

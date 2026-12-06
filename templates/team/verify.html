@@ -1,0 +1,25 @@
+{% extends 'admin/auth_base.html' %}
+{% from 'admin/_workspace_notices.html' import workspace_notice %}
+{% set support_auth=true %}
+{% set auth_screen='verify' %}
+{% block title %}Verify team sign in · DocoDive{% endblock %}
+{% block auth_content %}
+<div class="studio-auth-heading">
+  <h1 id="studio-auth-title" tabindex="-1">Check your inbox</h1>
+  <p>Enter the 6-digit code sent to your verified email.</p>
+</div>
+{% if error %}{{ workspace_notice(error, 'danger', message_id='otp-error') }}{% endif %}
+<form method="post" action="{{ url_for('team.verify') }}" class="studio-auth-form">
+  <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+  <div class="studio-auth-field">
+    <label for="support-code">{{ icon('lock') }}Verification code</label>
+    <div class="support-auth-code">
+      <div class="support-auth-code-cells" aria-hidden="true">{% for cell in range(6) %}<span></span>{% endfor %}</div>
+      <input class="studio-otp-input" id="support-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required placeholder="000000" aria-describedby="support-code-help{{ ' otp-error' if error else '' }}"{% if error %} autofocus aria-invalid="true"{% endif %}>
+    </div>
+    <small id="support-code-help">{{ icon('clock') }}<span>Valid for five minutes. You have up to three attempts.</span></small>
+  </div>
+  <button class="studio-auth-submit" type="submit">{{ icon('check') }}<span>Verify &amp; sign in</span>{{ icon('arrow-right') }}</button>
+</form>
+<a class="studio-auth-restart support-auth-new-code" href="{{ url_for('team.login') }}">{{ icon('refresh') }}Return to sign in for a new code</a>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% from 'user/_icons.html' import icon %}
+{% macro newsletter_form(input_id, variant='footer') %}
+<form action="/newsletter/subscribe" method="post" class="library-native-form newsletter-form newsletter-form-{{ variant }}">
+  <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') if session is defined else '' }}">
+  <label class="visually-hidden" for="{{ input_id }}">Email address for library updates</label>
+  <input class="form-control" id="{{ input_id }}" type="email" name="email" maxlength="254" placeholder="{{ 'Email address' if variant == 'home' else 'Enter your email address…' }}" autocomplete="email" required>
+  <button type="submit"{% if variant == 'home' %} class="home-action home-action-primary"{% endif %}>Subscribe {{ icon('arrow-right') }}</button>
+</form>
+{% endmacro %}

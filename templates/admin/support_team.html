@@ -1,0 +1,157 @@
+{% extends 'admin/admin_base.html' %}
+{% from 'admin/_workspace_notices.html' import workspace_notice %}
+{% set team_view = team_view|default('overview') %}
+{% set workspaces = workspaces|default({'studio':'Admin Studio','support':'Official Support'}) %}
+{% set reasons = reasons|default({}) %}
+{% set team_titles = {'overview':'Support team management','access':'Manage access','sessions':'Session history','invite':'Invite a teammate'} %}
+{% block title %}{{ team_titles[team_view] }} · DocoDive{% endblock %}
+{% block content %}
+<header class="studio-section-heading">
+  <div>
+    <h1>{{ team_titles[team_view] }}</h1>
+    <p>{% if team_view == 'access' %}Review workspace grants and revoke Official Support access.{% elif team_view == 'sessions' %}Review recorded sign-ins, activity and session end reasons.{% elif team_view == 'invite' %}Invite a verified reader to Official Support.{% else %}Invite verified readers to Official Support and review access history.{% endif %}</p>
+  </div>
+  {% if team_view in ('overview','access') %}
+  <div class="studio-actions">
+    {% if team_view == 'overview' %}<a class="btn btn-secondary" href="{{ url_for('team.login') }}">{{ icon('external') }} Support member sign-in</a>{% endif %}
+    <a class="btn btn-primary" href="{{ url_for('admin.support_team', view='invite') }}">{{ icon('mail') }} Invite a teammate</a>
+  </div>
+  {% endif %}
+</header>
+<nav class="team-view-nav" aria-label="Support team management">
+  {% for view,label,glyph in [('overview','Team overview','users'),('access','Manage access','shield'),('sessions','Session history','clock'),('invite','Invitations','mail')] %}
+  <a class="btn btn-secondary" href="{{ url_for('admin.support_team', view=view if view != 'overview' else none) }}"{% if view == team_view %} aria-current="page"{% endif %}>{{ icon(glyph) }} {{ label }}</a>
+  {% endfor %}
+</nav>
+
+{% if team_view == 'overview' %}
+{% set workspace_metrics=[('Active teammates',stats[0],'users','blue'),('Pending invitations shown',stats[1],'mail','gold'),('Unexpired open sessions',stats[2],'clock','purple'),('Active grants',stats[3],'shield','teal')] %}
+{% include 'admin/_metric_strip.html' %}
+{% endif %}
+
+{% if team_view in ('overview','access') %}
+<section class="studio-panel">
+  <div class="studio-panel-heading">
+    <div><h2>{{ icon('users') }} Workspace access</h2><p>The owner retains both permissions. Revoking Support ends that member’s Support sessions.</p></div>
+    {% if team_view == 'overview' %}<a class="btn btn-secondary" href="{{ url_for('admin.support_team',view='access') }}">Review access {{ icon('arrow-right') }}</a>{% endif %}
+  </div>
+  <ul class="team-grants">
+    {% for uid,username,email,role,active in members %}
+    <li>
+      <div><strong>{{ username }}</strong><small class="team-muted">{{ email }}</small></div>
+      <span class="team-badge {{ 'team-admin' if role=='studio' else 'team-support' }}">{{ workspaces[role] }}</span>
+      <span class="studio-status {{ 'studio-status--success' if active else '' }}">{{ 'Active' if active else 'Revoked' }}</span>
+      {% if uid==owner_user_id %}<span class="team-muted">Owner</span>
+      {% elif team_view == 'access' and active and role=='support' %}
+      <form data-confirm="Revoke Official Support access for {{ username }}? They will need to sign in again if access is restored." method="post" action="{{ url_for('admin.revoke_support',uid=uid) }}">
+        <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+        <button class="btn btn-outline-danger" type="submit" aria-label="Revoke Support access for {{ username }}">Revoke access</button>
+      </form>
+      {% endif %}
+    </li>
+    {% else %}<li class="team-empty">No workspace grants recorded.</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if team_view == 'invite' %}
+<section class="studio-panel">
+  <div class="studio-panel-heading"><h2>{{ icon('mail') }} Invitation details</h2></div>
+  <form class="team-form team-invite-form" method="post" action="{{ url_for('admin.support_team',view='invite') }}">
+    <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+    <label for="team-email">Email address</label>
+    <input class="form-control" id="team-email" type="email" name="email" value="{{ invite_email|default('') }}" required maxlength="254" autocomplete="email" aria-describedby="team-invite-help{{ ' team-invite-error' if invite_error else '' }}"{% if invite_error %} aria-invalid="true" autofocus{% endif %}>
+    {% if invite_error %}{{ workspace_notice(invite_error, 'danger', message_id='team-invite-error') }}{% endif %}
+    <p class="team-muted" id="team-invite-help">The link expires in 48 hours. The recipient must sign in with this verified email before accepting.</p>
+    <button class="btn btn-primary" type="submit">{{ icon('mail') }} Email invitation</button>
+  </form>
+</section>
+<section class="studio-panel">
+  <div class="studio-panel-heading"><h2>{{ icon('inbox') }} Pending invitations</h2></div>
+  <ul class="team-invitation-list">
+    {% for key,email,roles,expires in invitations %}
+    <li>
+      <div><strong>{{ email }}</strong><br><small class="team-muted">Expires {{ expires|string|truncate(16,true,'') }} UTC</small></div>
+      <form data-confirm="Cancel this pending invitation?" action="{{ url_for('admin.cancel_support_invite',token_hash=key) }}" method="post">
+        <input type="hidden" name="_csrf_token" value="{{ session.get('_csrf_token','') }}">
+        <button class="btn btn-outline-danger" type="submit" aria-label="Cancel invitation for {{ email }}">Cancel invitation</button>
+      </form>
+    </li>
+    {% else %}<li class="team-empty">No pending invitations.</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if team_view in ('overview','sessions') %}
+<section class="studio-panel">
+  <div class="studio-panel-heading">
+    <div><h2>{{ icon('clock') }} {{ 'Recent sessions' if team_view == 'overview' else 'Recorded sessions' }}</h2><p>Active time counts only while the workspace is visible, focused and in use.</p></div>
+    {% if team_view == 'overview' %}<a class="btn btn-secondary" href="{{ url_for('admin.support_team',view='sessions') }}">View history {{ icon('arrow-right') }}</a>{% endif %}
+  </div>
+  {% if team_view == 'sessions' %}
+  <form class="team-session-filters" method="get">
+    <input type="hidden" name="view" value="sessions">
+    <div><label for="session-member">Member</label><input class="form-control" id="session-member" type="search" name="member" value="{{ session_filters.member }}" maxlength="100" placeholder="Search usernames"></div>
+    <div><label for="session-workspace">Workspace</label><select class="form-select" id="session-workspace" name="workspace"><option value="">All workspaces</option>{% for key,label in workspaces.items() %}<option value="{{ key }}"{{ ' selected' if session_filters.workspace == key }}>{{ label }}</option>{% endfor %}</select></div>
+    <div><label for="session-reason">End reason</label><select class="form-select" id="session-reason" name="reason"><option value="">All reasons</option>{% for key,label in reasons.items() %}<option value="{{ key }}"{{ ' selected' if session_filters.reason == key }}>{{ label }}</option>{% endfor %}</select></div>
+    <div><label for="session-period">Period</label><select class="form-select" id="session-period" name="days"><option value="30"{{ ' selected' if days == 30 }}>Last 30 days</option><option value="90"{{ ' selected' if days == 90 }}>Last 90 days</option></select></div>
+    <div class="studio-actions"><button class="btn btn-primary" type="submit">{{ icon('filter') }} Apply filters</button><a class="btn btn-secondary" href="{{ url_for('admin.support_team',view='sessions') }}">Reset filters</a></div>
+  </form>
+  {% endif %}
+  <div class="team-table-scroll" tabindex="0" role="region" aria-label="Session history table">
+    <table class="table">
+      <caption>Times are UTC. Open sessions do not indicate live presence.</caption>
+      <thead><tr><th scope="col">Member</th><th scope="col">Workspace</th><th scope="col">Sign in</th><th scope="col">Last active</th><th scope="col">Active time</th><th scope="col">Ended</th><th scope="col">Reason</th></tr></thead>
+      <tbody>
+      {% for row in activity %}
+      {% set area = 'support' if row[1] in ('team','support') else row[1] %}
+      <tr data-session-workspace="{{ area }}"><th scope="row">{{ row[0] }}</th><td>{{ workspaces.get(area,'Workspace') }}</td><td>{{ row[2]|string|truncate(19,True,'') }}</td><td>{{ row[3]|string|truncate(19,True,'') }}</td><td>{{ row[4] // 60 }}m {{ row[4] % 60 }}s</td><td>{{ (row[5] or 'Open')|string|truncate(19,True,'') }}</td><td>{{ reasons.get(row[6], row[6]|replace('_',' ')|capitalize if row[6] else '—') }}</td></tr>
+      {% else %}<tr><td colspan="7">{{ 'No sessions match these filters.' if team_view == 'sessions' else 'No team sessions recorded yet.' }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if team_view == 'sessions' %}
+  <nav class="studio-actions support-pager" aria-label="Session pages">
+    {% if page>1 %}<a class="btn btn-secondary" href="{{ url_for('admin.support_team',view='sessions',days=days,page=page-1,**session_filters) }}">{{ icon('arrow-left') }} Previous</a>{% endif %}
+    <span>Page {{ page }}</span>
+    {% if next_page %}<a class="btn btn-secondary" href="{{ url_for('admin.support_team',view='sessions',days=days,page=page+1,**session_filters) }}">Next {{ icon('arrow-right') }}</a>{% endif %}
+  </nav>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if team_view in ('overview','access') %}
+<section class="studio-panel">
+  <h2>{{ icon('shield') }} Access audit</h2>
+  <ul class="studio-record-list">
+    {% for event,actor,subject,stamp in (access_events[:5] if team_view == 'overview' else access_events) %}
+    <li><strong>{{ event|replace('_',' ')|capitalize }}</strong> · Actor #{{ actor or '—' }}{% if subject %} · Member #{{ subject }}{% endif %}<br><small>{{ stamp }} UTC</small></li>
+    {% else %}<li>No access changes recorded.</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if team_view == 'overview' %}
+<details class="workspace-insights">
+<summary>{{ icon('chart') }} Team sign-in activity</summary>
+<section class="studio-panel team-trend" aria-labelledby="team-session-trend-title">
+  <div class="studio-panel-heading">
+    <div><h2 id="team-session-trend-title">{{ icon('chart') }} Workspace sign-ins</h2><p>Recorded sign-ins by UTC date.</p></div>
+    <form class="studio-actions" method="get">
+      <input type="hidden" name="view" value="overview">
+      <label for="sign-in-period">Period</label>
+      <select class="form-select" id="sign-in-period" name="days"><option value="30"{{ ' selected' if days == 30 }}>30 days</option><option value="90"{{ ' selected' if days == 90 }}>90 days</option></select>
+      <button class="btn btn-secondary" type="submit">Apply</button>
+    </form>
+  </div>
+  {% if snapshots %}
+  <div class="team-trend-plot" data-team-trend hidden><svg role="img" aria-label="Recorded sign-ins by UTC date. Exact values below." viewBox="0 0 600 180"></svg></div>
+  <details class="studio-chart-data"><summary>{{ icon('grid') }} View exact data</summary>
+    <div data-team-series="suggestions" class="team-table-scroll" role="region" aria-label="Daily sign-in count" tabindex="0"><table class="table"><thead><tr><th scope="col">UTC day</th><th scope="col">Sign-ins</th></tr></thead><tbody>{% for day,count in snapshots %}<tr><th scope="row">{{ day }}</th><td>{{ count }}</td></tr>{% endfor %}</tbody></table></div>
+  </details>
+  {% else %}<p class="team-empty">No sign-ins recorded for this period.</p>{% endif %}
+</section>
+</details>
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if team_view == 'overview' %}<script src="{{ url_for('static',filename='js/support-trend.js',v='20261114-handoff') }}" defer></script>{% endif %}{% endblock %}

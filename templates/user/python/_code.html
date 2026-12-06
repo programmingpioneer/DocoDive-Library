@@ -1,0 +1,14 @@
+{% from 'user/_icons.html' import icon %}
+
+{% macro code_block(code, label='Python') %}
+<div class="code-block python-code" data-code-block>
+  <div class="python-code-toolbar">
+    <span class="python-code-language">{{ icon('code') }} <span data-code-label>{{ label }}</span></span>
+    <button type="button" class="python-copy-button" data-copy-code>
+      {{ icon('copy') }} <span data-copy-label>Copy code</span>
+    </button>
+  </div>
+  <pre tabindex="0" aria-label="Python code"><code data-code-content>{{ code }}</code></pre>
+  <p class="python-copy-status" data-copy-status role="status"></p>
+</div>
+{% endmacro %}

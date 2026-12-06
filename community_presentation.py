@@ -13,6 +13,11 @@ MILESTONES = (
 )
 
 
+def official_review_reply_body(text):
+    """Read legacy Official review replies without their stored display label."""
+    return (text or '').removeprefix('📢 Official reply: ')
+
+
 def achievement_summary(downloads=0, favorites=0, reviews=0, longest=0):
     metrics = dict(zip(('downloads', 'favorites', 'reviews', 'longest'),
                        (max(0, int(n or 0)) for n in (downloads, favorites, reviews, longest))))
