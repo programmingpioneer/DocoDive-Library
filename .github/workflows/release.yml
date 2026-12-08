@@ -1,0 +1,68 @@
+name: Controlled application release
+run-name: ${{ inputs.mode }} ${{ inputs.target }} ${{ inputs.revision }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        required: true
+        type: choice
+        options: [staging, production]
+        description: Staging uses develop. Production uses main.
+      mode:
+        required: true
+        type: choice
+        options: [preflight, apply, reconcile]
+        description: Preflight is read-only. Reconcile verifies one previously repaired migration.
+      revision:
+        required: true
+        type: string
+        description: Full 40-character approved commit SHA.
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: docodive-release-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.repository == 'programmingpioneer/DocoDive-Library' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.revision == github.sha &&
+      ((inputs.target == 'staging' && github.ref == 'refs/heads/develop') ||
+       (inputs.target == 'production' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: ${{ inputs.mode == 'preflight' && format('{0}-readonly', inputs.target) || inputs.target }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+      - run: .venv/bin/python -B scripts/release_pipeline.py "$TARGET" "$MODE" "$REVISION"
+        env:
+          TARGET: ${{ inputs.target }}
+          MODE: ${{ inputs.mode }}
+          REVISION: ${{ inputs.revision }}
+          GH_TOKEN: ${{ github.token }}
+          RENDER_API_TOKEN: ${{ secrets.RENDER_API_TOKEN }}
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          RELEASE_ENABLED: ${{ vars.RELEASE_ENABLED }}
+          RELEASE_AUTHORIZATION: ${{ secrets.RELEASE_AUTHORIZATION }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          MYSQL_SSL_CA: /etc/ssl/certs/ca-certificates.crt
+          MIGRATION_EXPECTED_HOST: ${{ secrets.MIGRATION_EXPECTED_HOST }}
+          MIGRATION_EXPECTED_PORT: ${{ secrets.MIGRATION_EXPECTED_PORT }}
+          MIGRATION_EXPECTED_DATABASE: ${{ secrets.MIGRATION_EXPECTED_DATABASE }}
+          MIGRATION_EXPECTED_USER: ${{ secrets.MIGRATION_EXPECTED_USER }}
+          MIGRATION_EXPECTED_ACCOUNT: ${{ secrets.MIGRATION_EXPECTED_ACCOUNT }}

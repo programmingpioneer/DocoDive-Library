@@ -54,7 +54,7 @@ The parser retains its eight-second CPU limit, 15-second parent deadline and 768
 
 ## Release procedure after approval
 
-The staging consolidation candidate requires verified dependency updates, confirmation that the historical R2 credential has been revoked, and verification of the exact staging branch, Render deploy trigger and database routing. The gated flags do not remove the active review and account-erasure dependency on `review_likes`. Keep the candidate local until the applicable compatibility and recovery gates pass. The [E3 runbook](../migrations/README-E3-DATABASE-INTEGRITY.md#next-action-staging-only-recovery-point-check) governs the read-only source baseline and independent restore gate.
+The staging consolidation candidate requires verified dependency updates, historical R2 credential revocation, the exact staging branch and Render deploy trigger, and isolated database routing. The gated flags leave the active review and account-erasure dependency on `review_likes` in place. The [staging-only release checklist](#staging-publication-checklist) records the owner-approved exception. The production release still requires full recovery verification.
 
 1. Identify the exact candidate revision and target. Verify G0–G4 and approved environment, migration, monitoring and rollback plans.
 2. Confirm restorable DB and storage backups. Rehearse the exact migration set against disposable staging data. Check compatibility of the previous app with the resulting schema.
@@ -62,6 +62,18 @@ The staging consolidation candidate requires verified dependency updates, confir
 4. Compare errors and latency to agreed budgets. For a regression, revert the app revision only when schema and storage remain compatible. Otherwise follow the tested forward fix or coordinated restore in [Disaster recovery](DISASTER_RECOVERY.md).
 
 Local source checks and fixture captures are evidence for candidate review. Deployment, migration execution and production smoke checks require their own authorization.
+
+## Staging publication checklist
+
+The [controlled release pipeline](RELEASE_PIPELINE.md) prepares the five-file batch and the owner-triggered release. It remains disabled until the following publication and recovery checks pass.
+
+**Release HOLD.** Preserve existing staging records. Staging R2's existing 24-hour expiration applies. These steps require the separate approvals documented in the release runbook.
+
+1. **Recovery policy and migrations.** Use the owner-approved staging-only exception and the hosted five-migration scratch rehearsal. Keep the original restored tables and staging records intact. Follow the separate production recovery policy. [Recovery exception](../migrations/README-E3-DATABASE-INTEGRITY.md#staging-only-recovery-decision)
+2. **Essential Render bindings.** Read-only provider checks confirmed `develop`, auto-deploy after checks and the presence of direct DB and R2 key names. Verify the effective staging values, including linked settings, with masked evidence. Verify the staging bucket, public origin, TLS and release flags. Free Render does not expose a running shell. Use deployment-specific smoke to validate scoped behavior. Keep authentic mail and storage writes outside smoke.
+3. **Publication.** Obtain approval to switch staging Auto-Deploy Off. Recheck the exact live revision, scope the candidate commit and confirm the remote `develop` head immediately before the separately approved fast-forward. Wait for push CI. Confirm the approved workflow dispatch setup and run the read-only schema preflight.
+4. **Migration and deploy.** In the approved window, activate the staging maintenance responder and pause any external writers. Run only the five pinned migrations through the controlled workflow. Verify readback before the exact-SHA deploy. Keep assessment, metadata and engagement disabled. If interrupted, retain the additive schema, keep maintenance live and verify ledger and schema before a separately approved forward repair. [Writer controls and dispatch](RELEASE_PIPELINE.md#writer-controls-before-staging-sql)
+5. **Smoke and local sync.** Check the exact revision and `HEAD /healthz` first, with no redirect following. Public HTML GET may record activity, and downloads can write counters. Limit the read-only checks accordingly. Use approved synthetic assets for any separately authorized staging write checks, keeping private PDF routes protected and real mail out of the tests. After verified deployment, checkpoint the dirty original VS Code checkout before moving it to track `origin/develop`. [Publication and sync](RELEASE_PIPELINE.md#staging-publication-approval-sequence)
 
 ## Proposed engagement rollout checks
 

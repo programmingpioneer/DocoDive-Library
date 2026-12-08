@@ -1,0 +1,70 @@
+name: Test and rehearse
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+      - run: .venv/bin/python -B scripts/test_guarded.py
+
+  migration-rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        scenario: [fresh, interrupted]
+    services:
+      mysql:
+        image: mysql:8.0.46
+        env:
+          MYSQL_DATABASE: docodive_release_fixture
+          MYSQL_USER: rehearsal
+          MYSQL_PASSWORD: fixture-only
+          MYSQL_ROOT_PASSWORD: root-fixture-only
+        ports: ["3306/tcp"]
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=5s --health-timeout=3s --health-retries=15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+      - run: .venv/bin/python -B scripts/run_all.py --dry-run
+      - name: Set up the synthetic loopback account
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          for attempt in {1..20}; do
+            if docker exec -e MYSQL_PWD=root-fixture-only "$FIXTURE_CONTAINER" mysql -h127.0.0.1 -uroot -e "ALTER USER 'rehearsal'@'%' IDENTIFIED WITH mysql_native_password BY 'fixture-only'"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - run: .venv/bin/python -B scripts/rehearse_release.py
+        env:
+          RELEASE_FIXTURE_SCENARIO: ${{ matrix.scenario }}
+          DB_HOST: 127.0.0.1
+          DB_PORT: ${{ job.services.mysql.ports[3306] }}
+          DB_NAME: docodive_release_fixture
+          DB_USER: rehearsal
+          DB_PASSWORD: fixture-only
+          DB_ALLOW_INSECURE_LOOPBACK: "true"
+          MIGRATION_EXPECTED_HOST: 127.0.0.1
+          MIGRATION_EXPECTED_PORT: ${{ job.services.mysql.ports[3306] }}
+          MIGRATION_EXPECTED_DATABASE: docodive_release_fixture
+          MIGRATION_EXPECTED_USER: rehearsal
+          MIGRATION_EXPECTED_ACCOUNT: rehearsal@%
