@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#4338ca">
+<title>Under maintenance | DocoDive</title>
+<style>
+:root{color-scheme:light;--canvas:#e9edff;--paper:#ffffffed;--ink:#17213b;--muted:#526079;--accent:#4338ca;--line:#d8dff1;--soft:#e8efff;--beam:#5779be;--steel:#9ab5e6;--gold:#f1b746;--ground:#7998ce;--button:#5438de;--hero:#e6e9ff;--glass:#f4f6ff;--glow:#a8a5ff;--leaf:#7c98de;--screen:#e0e8ff;--screen-top:#b9c9f3}
+*{box-sizing:border-box}body{margin:0;min-width:0;font:15px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--canvas)}
+.stage{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:-1;background:radial-gradient(ellipse at 82% 75%,#9daaff45,transparent 55%),radial-gradient(ellipse at 5% 10%,#c0a3ff55,transparent 50%),var(--canvas)}
+.shape{position:absolute;border-radius:47% 53% 63% 37%/50% 42% 58% 50%;opacity:.8}.s1{width:40vw;height:45vh;left:-16vw;top:-20vh;background:linear-gradient(135deg,#b695ff,#6347e8);transform:rotate(-23deg)}.s2{width:36vw;height:42vh;right:-20vw;top:-22vh;background:#8098e955}.s3{width:40vw;height:38vh;left:-23vw;bottom:-22vh;background:#8b7ce555}.s4{width:44vw;height:44vh;right:-15vw;bottom:-21vh;background:linear-gradient(140deg,#5145f1,#20a5f6);transform:rotate(-18deg)}
+.shell{width:min(calc(100% - 48px),1280px);min-height:100vh;min-height:100svh;display:grid;place-items:center;margin:auto;padding:clamp(12px,3vh,30px) 0}
+.panel{width:100%;min-width:0;padding:clamp(20px,3vw,44px);display:grid;gap:clamp(16px,3vh,32px);background:var(--paper);border:1px solid var(--line);border-radius:24px;box-shadow:0 24px 90px #25266520}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-weight:780;font-size:clamp(19px,2.3vw,28px);letter-spacing:-.045em;white-space:nowrap}.brand-mark{width:42px;height:42px;border-radius:12px;background:linear-gradient(145deg,#a27aff,#5840ec 60%,#3474e8);color:white;display:grid;place-items:center;box-shadow:0 5px 18px #6d4af540}.brand-mark svg{width:25px;height:25px}
+.chip{display:inline-flex;gap:8px;align-items:center;color:var(--ink);font-size:12px;font-weight:650;border:1px solid var(--line);background:var(--glass);border-radius:99px;padding:7px 12px}.dot{flex:none;width:9px;height:9px;border-radius:50%;background:#ecaa42;box-shadow:0 0 0 4px #edb64d20}
+main{min-width:0;display:grid;grid-template-areas:"copy visual";grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);align-items:center;gap:clamp(12px,3vw,40px)}
+.copy{grid-area:copy;min-width:0;text-align:left}.eyebrow{display:inline-flex;align-items:center;gap:7px;background:var(--glass);border:1px solid var(--line);border-radius:99px;padding:5px 10px;margin:0 0 12px;color:var(--accent);text-transform:uppercase;font-size:10px;letter-spacing:.09em;font-weight:750}.eyebrow svg{width:15px;height:15px}
+h1{font-size:clamp(34px,4.3vw,60px);line-height:1.08;letter-spacing:-.045em;margin:0 0 14px;text-wrap:balance}h1 .highlight{color:var(--accent);background:linear-gradient(100deg,#9a55e8,#5378e0);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent}.lead{margin:0;color:var(--muted);font-size:clamp(14px,1.4vw,17px);max-width:540px;text-wrap:pretty}
+.priorities{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:18px 0 0}.priority{display:flex;align-items:center;gap:8px;padding:10px 9px;border:1px solid var(--line);border-radius:12px;background:var(--glass);font-size:12px;font-weight:650;line-height:1.25}.priority svg{width:22px;height:22px;flex:none}.priority:nth-child(1) svg{color:#da8a1e}.priority:nth-child(2) svg{color:#198b66}.priority:nth-child(3) svg{color:#b77d11}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}.retry,.contact{display:inline-flex;flex:1 1 140px;align-items:center;justify-content:center;gap:9px;min-height:46px;padding:10px 16px;border-radius:11px;font-weight:700;text-decoration:none;transition:background .18s,transform .18s}.retry{background:linear-gradient(115deg,#8a54ed,#5639dd);color:white;box-shadow:0 7px 20px #6a48e62b;border:1px solid #a082ff}.contact{border:1px solid var(--line);color:var(--ink);background:var(--glass)}.retry:hover,.contact:hover{transform:translateY(-1px)}.contact:hover{background:var(--soft)}.retry svg,.contact svg{width:19px;height:19px;flex:none}
+.support-info{display:flex;align-items:center;gap:11px;margin-top:18px;min-width:0;color:var(--muted);font-size:12px;line-height:1.4}.support-info>svg{width:24px;height:24px;flex:none;color:var(--accent)}.support-text{min-width:0;display:grid;gap:2px;border-left:1px solid var(--line);padding-left:11px}.email-address{font-weight:700;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}.email-address:hover{text-decoration:underline}.support-text span{color:var(--muted)}
+.visual{grid-area:visual;min-width:0;width:100%;display:grid;place-items:center}.art{display:block;width:100%;height:auto;max-height:clamp(160px,58svh,460px);overflow:visible}
+footer{padding-top:15px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}footer strong{color:var(--ink)}.motion{display:inline-flex;align-items:center;gap:7px;cursor:pointer;min-height:24px}.motion input{margin:0;accent-color:var(--button);width:15px;height:15px}
+a:focus-visible,.motion:focus-within{outline:3px solid var(--accent);outline-offset:3px}
+.panel:has(#pause-motion:checked) .animated{animation-play-state:paused!important}
+.load-left{animation:lift 4s ease-in-out infinite}.line-left{transform-origin:289px 85px;animation:line-left 4s ease-in-out infinite}.load-right{animation:lift-right 4.8s ease-in-out infinite}.line-right{transform-origin:495px 141px;animation:line-right 4.8s ease-in-out infinite}.cloud{animation:drift 7s ease-in-out infinite alternate}.status-dot{animation:pulse 2.4s ease-in-out infinite}.sparkle{animation:twinkle 3s ease-in-out infinite alternate}
+@keyframes lift{50%{transform:translateY(-26px)}}@keyframes line-left{50%{transform:scaleY(.6623)}}@keyframes lift-right{50%{transform:translateY(-14px)}}@keyframes line-right{50%{transform:scaleY(.74074)}}@keyframes drift{to{transform:translateX(16px)}}@keyframes pulse{50%{box-shadow:0 0 0 7px #edb64d15}}@keyframes twinkle{to{opacity:.35}}
+@media(max-width:780px) and (min-height:421px){main{grid-template-areas:"copy" "visual";grid-template-columns:minmax(0,1fr);gap:12px}.copy{text-align:center;max-width:530px;margin:auto}.lead{margin:auto}.support-info{justify-content:center;text-align:left}.art{max-height:30svh}.panel{gap:14px}}
+@media(max-width:520px){.shell{width:calc(100% - 24px);padding:10px 0}.panel{padding:15px;gap:12px;border-radius:18px}.brand{font-size:19px}.brand-mark{width:32px;height:32px;border-radius:9px}.brand-mark svg{width:20px;height:20px}.chip{font-size:10px;padding:5px 8px;gap:5px}.dot{width:7px;height:7px}.eyebrow{margin-bottom:8px;font-size:9px}h1{font-size:clamp(28px,8vw,38px);margin-bottom:9px}.lead{font-size:13px}.priorities{gap:5px;margin-top:11px}.priority{justify-content:center;gap:4px;flex-direction:column;font-size:10px;padding:6px 3px;text-align:center}.priority svg{width:17px;height:17px}.actions{gap:7px;margin-top:12px}.retry,.contact{flex-basis:110px;font-size:13px;padding:8px;min-height:44px}.support-info{margin-top:11px;font-size:11px;gap:7px}.support-info>svg{width:19px;height:19px}.support-text{padding-left:7px}.art{max-height:25svh}footer{font-size:10px;padding-top:9px}}
+@media(max-width:780px) and (max-height:620px) and (min-height:421px){.shell{padding:7px 0}.panel{padding:12px;gap:7px}main{gap:5px}.eyebrow{margin-bottom:5px;padding:3px 8px}h1{font-size:28px;margin-bottom:6px}.lead{font-size:12px}.priorities{margin-top:7px}.priority{padding:4px 3px}.actions{margin-top:8px}.support-info{margin-top:6px}.art{max-height:clamp(62px,19svh,130px)}footer{padding-top:5px}}
+@media(min-width:781px) and (max-height:620px){.panel{padding:20px;gap:14px}h1{font-size:clamp(30px,3.9vw,49px)}.priorities,.actions,.support-info{margin-top:12px}.art{max-height:54svh}}
+@media(min-width:480px) and (max-height:420px){.shell{width:calc(100% - 20px);padding:5px 0}.panel{padding:10px;gap:6px;border-radius:14px}main{grid-template-areas:"copy visual";grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:10px}.copy{text-align:left}.brand{font-size:18px}.brand-mark{width:28px;height:28px}.chip{font-size:10px;padding:4px 7px}.eyebrow{margin-bottom:5px;padding:3px 6px;font-size:9px}h1{font-size:25px;margin-bottom:5px}.lead{font-size:12px}.priorities{margin-top:6px;gap:4px}.priority{font-size:9px;padding:4px 2px;gap:3px;flex-direction:column;text-align:center}.priority svg{width:15px;height:15px}.actions{margin-top:6px;gap:5px}.retry,.contact{flex-basis:100px;font-size:11px;min-height:44px;padding:5px}.support-info{margin-top:6px;font-size:10px;gap:6px}.support-info>svg{width:16px;height:16px}.support-text{padding-left:6px}.art{max-height:55svh}footer{font-size:10px;padding-top:5px}}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--canvas:#0d1533;--paper:#131e40ed;--ink:#f4f5ff;--muted:#c1cbea;--accent:#beb4ff;--line:#394875;--soft:#202f61;--beam:#9abaff;--steel:#7898e1;--gold:#ffbd4c;--ground:#6f91ed;--button:#7652ef;--hero:#233669;--glass:#1a254b;--glow:#6358db;--leaf:#476ad0;--screen:#344e95;--screen-top:#1d2b59}.stage{background:radial-gradient(ellipse at 86% 84%,#2746b95e,transparent 55%),radial-gradient(ellipse at 5% 0%,#592cc655,transparent 48%),linear-gradient(130deg,#10132c,#10254b)}.panel{box-shadow:0 25px 100px #0005,inset 0 0 45px #6a71e90c}.shape{opacity:.65}.priority:nth-child(1) svg{color:#ffb957}.priority:nth-child(2) svg{color:#5ce4af}.priority:nth-child(3) svg{color:#ffd46d}h1 .highlight{background-image:linear-gradient(100deg,#c686ff,#88a6ff)}}
+@media(prefers-reduced-motion:reduce){.animated{animation:none!important}.retry,.contact{transition:none}.motion{display:none}}
+@media(max-width:780px) and (max-height:520px) and (min-height:421px){.shell{padding:6px 0}.panel{padding:10px;gap:5px}.chip{font-size:9px;padding:4px 6px}h1{font-size:25px}.eyebrow{font-size:9px;margin-bottom:3px}.lead{font-size:12px;line-height:1.35}.priorities{gap:4px;margin-top:5px}.priority{padding:4px 3px;font-size:9px}.priority svg{width:14px;height:14px}.actions{margin-top:6px}.support-info{margin-top:5px}.support-text span{display:none}.art{max-height:65px}.motion{min-height:24px}footer{padding-top:4px}}
+@media(min-width:480px) and (max-height:420px){.shell{padding:4px 0}.panel{padding:8px;gap:4px}header{gap:5px}.chip{font-size:9px}.eyebrow{margin-bottom:3px}.lead{font-size:11px;line-height:1.3}.priorities{margin-top:5px}.priority{flex-direction:row;justify-content:center;font-size:9px;padding:4px 2px}.priority svg{width:13px;height:13px}.actions{margin-top:5px}.retry,.contact{flex-basis:90px;font-size:10px}.support-info{margin-top:4px}.support-text span{display:none}footer{padding-top:3px}}
+</style>
+</head>
+<body>
+<div class="stage" aria-hidden="true"><i class="shape s1"></i><i class="shape s2"></i><i class="shape s3"></i><i class="shape s4"></i></div>
+<div class="shell">
+<section class="panel" aria-labelledby="maintenance-title">
+<header>
+<div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-3-1-7-1-10 1zm0 0v14"/></svg></span>DocoDive</div>
+<span class="chip"><span class="dot status-dot animated" aria-hidden="true"></span>Maintenance in progress</span>
+</header>
+<main>
+<div class="copy">
+<p class="eyebrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 7 3-3a5 5 0 0 1-6 6l-7 7a2 2 0 0 0 3 3l7-7a5 5 0 0 1 6-6l-3 3"/></svg>Temporarily unavailable</p>
+<h1 id="maintenance-title">We'll be back <span class="highlight">soon.</span></h1>
+<p class="lead">We're improving your digital library. DocoDive is temporarily unavailable while we carry out essential maintenance.</p>
+<div class="priorities" aria-label="Our maintenance goals"><div class="priority"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/></svg><span>Better performance</span></div><div class="priority"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></svg><span>More reliability</span></div><div class="priority"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/></svg><span>Better experience</span></div></div>
+<div class="actions"><a class="retry" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>Try again</a>
+<!-- SUPPORT_ACTION -->
+</div>
+<!-- SUPPORT_INFO -->
+</div>
+<div class="visual">
+<svg class="art" viewBox="0 0 600 300" fill="none" aria-hidden="true" focusable="false" preserveAspectRatio="xMidYMid meet">
+<defs>
+<linearGradient id="mast" x2="1" y2="1"><stop stop-color="var(--beam)"/><stop offset="1" stop-color="var(--steel)"/></linearGradient>
+<linearGradient id="browserFill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--screen)"/><stop offset="1" stop-color="var(--paper)"/></linearGradient>
+<linearGradient id="cargo" x2="1" y2="1"><stop stop-color="#ffd780"/><stop offset="1" stop-color="#e69732"/></linearGradient>
+<radialGradient id="halo"><stop stop-color="var(--glow)" stop-opacity=".34"/><stop offset="1" stop-color="var(--hero)" stop-opacity=".25"/></radialGradient>
+<pattern id="truss" width="14" height="18" patternUnits="userSpaceOnUse"><path d="M0 0L14 18M14 0L0 18" stroke="var(--beam)" stroke-width="1.2"/></pattern></defs>
+<!-- Layered construction backdrop -->
+<ellipse cx="310" cy="269" rx="260" ry="16" fill="var(--ground)" opacity=".22"/>
+<ellipse cx="320" cy="156" rx="208" ry="122" fill="url(#halo)"/>
+<g fill="var(--leaf)" opacity=".7"><path d="M87 255Q30 219 42 180Q77 177 99 244Q49 169 76 149Q112 161 114 250Z"/><path d="M492 255Q511 173 545 161Q568 186 525 236Q568 197 580 216Q575 244 540 255Z"/></g>
+<path d="M71 264C49 206 87 135 153 131C187 65 285 44 352 80C429 45 525 124 525 192C557 217 549 247 530 264Z" fill="var(--hero)" opacity=".76"/>
+<g class="cloud animated" fill="var(--paper)" opacity=".9"><path d="M184 51a13 13 0 0 1 24-7 16 16 0 0 1 29 8h9a6 6 0 0 1 0 12h-68a7 7 0 1 1 6-13Z"/><path d="M426 71a12 12 0 0 1 23-4 14 14 0 0 1 22 9h7a5 5 0 0 1 0 10h-55a8 8 0 0 1 3-15Z"/></g>
+<!-- Library building / web interface -->
+<rect x="225" y="152" width="218" height="117" rx="10" fill="var(--ground)" opacity=".32"/>
+<rect x="220" y="146" width="218" height="117" rx="9" fill="url(#browserFill)" stroke="var(--beam)" stroke-width="3"/>
+<path d="M229 147H429Q437 147 437 156V166H221V156Q221 147 229 147Z" fill="var(--screen-top)"/>
+<path d="M220 166H438" stroke="var(--steel)" stroke-width="1.5"/>
+<circle cx="232" cy="156" r="2.5" fill="#f47791"/><circle cx="241" cy="156" r="2.5" fill="#f5ba55"/><circle cx="250" cy="156" r="2.5" fill="#62c9a2"/>
+<rect x="234" y="180" width="29" height="69" rx="3" fill="var(--soft)"/>
+<path d="M240 190h17m-17 11h17m-17 11h13m-13 11h15" stroke="var(--steel)" stroke-width="2" stroke-linecap="round"/>
+<rect x="275" y="180" width="148" height="29" rx="3" fill="var(--soft)"/>
+<path d="M286 190h82m-82 9h61" stroke="var(--steel)" stroke-width="3" stroke-linecap="round"/>
+<g fill="var(--soft)" stroke="var(--steel)" stroke-width="1"><rect x="276" y="220" width="40" height="29" rx="3"/><rect x="329" y="220" width="40" height="29" rx="3"/><rect x="382" y="220" width="40" height="29" rx="3"/></g>
+<g stroke="var(--beam)" stroke-width="1.5" stroke-linecap="round"><path d="M289 227v15l8-3 8 3v-15l-8-2-8 2m8-2v14M342 227v15l8-3 8 3v-15l-8-2-8 2m8-2v14M395 227v15l8-3 8 3v-15l-8-2-8 2m8-2v14"/></g>
+<!-- Left crane lattice mast and jib -->
+<g stroke="var(--beam)" stroke-linejoin="round"><rect x="118" y="95" width="14" height="151" fill="url(#truss)" stroke-width="2"/><path d="M125 36L68 82H289L125 36V82M125 36L194 82M68 82l57-12 164 12" stroke-width="1.5"/><path d="M67 83H294M118 83v12h14V83" stroke-width="4"/><circle cx="125" cy="36" r="4" fill="var(--beam)"/></g>
+<rect x="105" y="246" width="40" height="17" rx="2" fill="var(--beam)"/><rect x="111" y="240" width="28" height="7" rx="2" fill="var(--steel)"/>
+<rect x="73" y="83" width="30" height="13" rx="2" fill="var(--gold)"/><rect x="136" y="87" width="27" height="19" rx="2" fill="var(--gold)"/><rect x="142" y="91" width="14" height="8" fill="var(--paper)" opacity=".8"/>
+<path class="line-left animated" d="M289 85v77" stroke="var(--beam)" stroke-width="1.5"/>
+<g class="load-left animated"><path d="M289 162l-32 15m32-15 32 15" stroke="var(--beam)" stroke-width="1.5"/><rect x="248" y="177" width="82" height="25" rx="3" fill="url(#cargo)" stroke="var(--paper)" stroke-width="1.5"/><path d="M259 185h60m-60 8h45" stroke="#76551b" stroke-width="1.5" stroke-linecap="round" opacity=".7"/></g>
+<!-- Right crane -->
+<g stroke="var(--beam)" stroke-linejoin="round"><rect x="470" y="135" width="12" height="110" fill="url(#truss)" stroke-width="2"/><path d="M476 91L425 123H531L476 91V123m0-32 30 32" stroke-width="1.5"/><path d="M423 124h110" stroke-width="4"/><circle cx="476" cy="91" r="3" fill="var(--beam)"/></g>
+<rect x="461" y="245" width="30" height="18" rx="2" fill="var(--beam)"/><rect x="456" y="126" width="28" height="10" rx="2" fill="var(--steel)"/><rect x="487" y="127" width="15" height="14" rx="2" fill="var(--gold)"/>
+<path class="line-right animated" d="M495 141v54" stroke="var(--beam)" stroke-width="1.5" style="transform-origin:495px 141px"/>
+<g class="load-right animated"><path d="M495 195l-13 11m13-11 13 11" stroke="var(--beam)" stroke-width="1.4"/><rect x="475" y="206" width="40" height="21" rx="3" fill="url(#cargo)" stroke="var(--paper)" stroke-width="1.5"/></g>
+<!-- Construction cones, blocks, and warning barrier -->
+<g fill="var(--steel)" stroke="var(--beam)" stroke-width="1"><rect x="78" y="250" width="23" height="13" rx="2"/><rect x="56" y="250" width="21" height="13" rx="2"/><rect x="68" y="237" width="25" height="13" rx="2"/></g>
+<g><path d="M207 263L215 238Q218 234 221 238L230 263Z" fill="url(#cargo)"/><path d="M211 250H225L227 256H209Z" fill="#fff4dc"/><rect x="203" y="262" width="31" height="4" rx="2" fill="var(--gold)"/></g>
+<g stroke-linecap="round"><path d="M445 245V265M489 245V265" stroke="var(--steel)" stroke-width="4"/><rect x="438" y="235" width="57" height="12" rx="2" fill="#f5ba55"/><path d="M441 246L451 236M456 246L466 236M471 246L481 236M486 246L494 238" stroke="#fff4dc" stroke-width="5"/></g>
+<g class="sparkle animated" stroke="var(--gold)" stroke-width="3" stroke-linecap="round"><path d="M322 70l5-11M333 78l9-6M336 87h12"/></g>
+<!-- Ground and small construction details -->
+<path d="M45 264H555" stroke="var(--ground)" stroke-width="2" stroke-linecap="round"/>
+<g stroke="var(--beam)" stroke-width="1.5" stroke-linecap="round"><path d="M171 260v-19h32v19m-32-12h32m-24-7v7m16-7v7"/><path d="M520 263v-17m-8 9h16m-15-9h14"/></g>
+<path d="M177 238h22l-5-6h-12Z" fill="var(--gold)"/>
+<g fill="var(--steel)"><circle cx="195" cy="116" r="3"/><circle cx="388" cy="115" r="3"/><circle cx="535" cy="187" r="2"/></g>
+</svg>
+</div>
+</main>
+<footer><span><strong>DocoDive</strong> &middot; Learn without limits</span><label class="motion"><input id="pause-motion" type="checkbox">Pause animation</label></footer>
+</section>
+</div>
+</body>
+</html>
